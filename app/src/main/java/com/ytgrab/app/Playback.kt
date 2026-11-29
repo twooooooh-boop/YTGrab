@@ -188,7 +188,7 @@ object Playback {
         refresh()
     }
 
-    fun setSpeed(s: Float) {
+    fun changeSpeed(s: Float) {
         speed = s
         player?.setPlaybackParameters(PlaybackParameters(s))
     }
