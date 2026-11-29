@@ -59,6 +59,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -305,7 +306,18 @@ fun SearchScreen() {
                     )
                 }
             }
-            else -> EmptyState("🔎", "Find something to download", "Type a name, or paste a video or playlist link, then tap a result to choose video or audio and a quality.")
+            else -> {
+                val clipText = LocalClipboardManager.current.getText()?.text
+                val clipLink = clipText?.let {
+                    Regex("https?://(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)/\\S+").find(it)?.value
+                }
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (clipLink != null && SearchState.query.isBlank()) {
+                        NoteCard("YouTube link in your clipboard", "Open") { SearchState.openLink(clipLink) }
+                    }
+                    EmptyState("🔎", "Find something to download", "Type a name, or paste a video or playlist link, then tap a result to choose video or audio and a quality.")
+                }
+            }
         }
     }
 }
@@ -376,12 +388,25 @@ fun ResultRow(item: SearchItem) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (Prefs.showThumbs) {
-                    Box(Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(14.dp))) {
+                    Box(
+                        Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(14.dp))
+                            .clickable { Playback.open(ctx, item) },
+                    ) {
                         AsyncImage(
                             model = item.thumb,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
+                        )
+                        Text(
+                            "▶",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .align(Alignment.Center)
+                                .clip(CircleShape)
+                                .background(Color(0x88000000))
+                                .padding(horizontal = 11.dp, vertical = 7.dp),
                         )
                         if (item.durationSec > 0) {
                             Text(

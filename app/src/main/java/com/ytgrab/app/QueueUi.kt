@@ -159,7 +159,18 @@ fun QueueScreen(tasks: List<DownloadTask>) {
                                         ) { Text("Copy error", maxLines = 1, softWrap = false) }
                                     }
                                 }
-                                TaskState.DONE -> Spacer(Modifier.weight(1f))
+                                TaskState.DONE -> {
+                                    Button(
+                                        onClick = {
+                                            Playback.openLocal(
+                                                ctx, t.item.title, t.item.thumb, t.fileUri,
+                                                audio = t.options.mode == Mode.AUDIO,
+                                            )
+                                        },
+                                        enabled = t.fileUri.isNotBlank(),
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("▶  Play", maxLines = 1, softWrap = false) }
+                                }
                             }
                             if (t.state != TaskState.QUEUED && t.state != TaskState.RUNNING) {
                                 IconButton(onClick = { DownloadCenter.remove(t.id) }) {

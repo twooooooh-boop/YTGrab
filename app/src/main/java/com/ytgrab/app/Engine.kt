@@ -30,6 +30,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** What is needed to ask YouTube for the next page of the same search. */
@@ -48,6 +49,9 @@ object Engine {
     val status = MutableStateFlow("Starting engine…")
     val ready = MutableStateFlow(false)
     @Volatile private var poProvider: WebPoTokenProvider? = null
+
+    /** task id -> Uri of the finished file, so the queue can offer "Play". */
+    val savedUris = ConcurrentHashMap<String, String>()
 
     fun init(app: Context) {
         CoroutineScope(Dispatchers.IO).launch {
@@ -441,7 +445,7 @@ object Engine {
                 note = " (WebM can't hold artwork here)"
             }
             token.check()
-            saveToDownloads(ctx, outFile, folder)
+            savedUris[t.id] = saveToDownloads(ctx, outFile, folder).toString()
             return "Saved to Downloads/$folder$note$fallbackNote"
         } finally {
             tmp.deleteRecursively()
@@ -459,7 +463,7 @@ object Engine {
         else -> "application/octet-stream"
     }
 
-    private fun saveToDownloads(ctx: Context, f: File, folder: String) {
+    private fun saveToDownloads(ctx: Context, f: File, folder: String): android.net.Uri {
         val resolver = ctx.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, f.name)
@@ -473,5 +477,6 @@ object Engine {
         values.clear()
         values.put(MediaStore.MediaColumns.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
+        return uri
     }
 }

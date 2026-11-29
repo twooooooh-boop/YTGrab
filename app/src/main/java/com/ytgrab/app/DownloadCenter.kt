@@ -71,7 +71,8 @@ object DownloadCenter {
                     )
                 }
             }
-            update(t.id) { it.copy(state = TaskState.DONE, progress = 1f, message = msg) }
+            val uri = Engine.savedUris.remove(t.id) ?: ""
+            update(t.id) { it.copy(state = TaskState.DONE, progress = 1f, message = msg, fileUri = uri) }
         } catch (e: Throwable) {
             if (t.id in cancelled || token.cancelled) {
                 update(t.id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }

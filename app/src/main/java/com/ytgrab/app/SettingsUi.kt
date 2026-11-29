@@ -250,6 +250,16 @@ fun SettingsScreen() {
             ) { Prefs.autoCorrect = it; Prefs.save() }
         } }
 
+        item { Section("Player") {
+            DropdownRow(
+                "Starting quality", "Lower uses less data when you preview a video",
+                listOf(360, 480, 720, 1080), Prefs.playHeight, { "${it}p" },
+            ) { Prefs.playHeight = it; Prefs.save() }
+            SwitchRow("Start playing right away", "Turn off to open the player paused", Prefs.autoPlay) {
+                Prefs.autoPlay = it; Prefs.save()
+            }
+        } }
+
         item { Section("Download defaults") {
             SegmentRow(
                 "Default type", "What a result starts on when you open it", listOf(Mode.VIDEO, Mode.AUDIO), Prefs.mode,

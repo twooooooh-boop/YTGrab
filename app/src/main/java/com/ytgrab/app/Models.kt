@@ -30,6 +30,7 @@ data class DownloadTask(
     val details: String = "",
     val doneBytes: Long = 0,
     val totalBytes: Long = 0,
+    val fileUri: String = "",
 )
 
 class CancelToken {

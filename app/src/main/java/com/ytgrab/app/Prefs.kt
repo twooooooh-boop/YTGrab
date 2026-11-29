@@ -46,6 +46,8 @@ object Prefs {
     var saveHistory by mutableStateOf(true)
     var searchRegion by mutableStateOf("auto")     // "auto" = this phone's country, or a 2-letter code
     var autoCorrect by mutableStateOf(true)
+    var playHeight by mutableIntStateOf(720)       // quality the player starts at
+    var autoPlay by mutableStateOf(true)
     var history by mutableStateOf<List<String>>(emptyList())
 
     fun load(c: Context) {
@@ -87,6 +89,8 @@ object Prefs {
         put("saveHistory", saveHistory)
         put("searchRegion", searchRegion)
         put("autoCorrect", autoCorrect)
+        put("playHeight", playHeight)
+        put("autoPlay", autoPlay)
         put("history", JSONArray(history))
     }
 
@@ -122,6 +126,8 @@ object Prefs {
         val sr = o.optString("searchRegion", searchRegion)
         if (sr == "auto" || Regex("[A-Z]{2}").matches(sr)) searchRegion = sr
         autoCorrect = o.optBoolean("autoCorrect", autoCorrect)
+        playHeight = o.optInt("playHeight", playHeight).takeIf { it in listOf(144, 240, 360, 480, 720, 1080, 1440, 2160) } ?: playHeight
+        autoPlay = o.optBoolean("autoPlay", autoPlay)
         o.optJSONArray("history")?.let { a ->
             history = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(15)
         }
@@ -135,7 +141,7 @@ object Prefs {
         artVideo = true; artAudio = true; squareCover = true; coverQuality = 92; embedTags = true
         folder = "YTGrab"; nameTemplate = "title"
         closeAfterAdd = true; openQueueAfterAdd = false; saveHistory = true
-        searchRegion = "auto"; autoCorrect = true
+        searchRegion = "auto"; autoCorrect = true; playHeight = 720; autoPlay = true
         history = emptyList()
         save()
     }

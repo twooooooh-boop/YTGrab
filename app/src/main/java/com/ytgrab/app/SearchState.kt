@@ -8,8 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** App-level search state so results survive tab switches. */
 object SearchState {
@@ -44,6 +46,17 @@ object SearchState {
         }
     }
 
+    /** A link that came from outside the app: wait for the engine, then open it. */
+    fun openLink(url: String) {
+        query = url
+        suggestions = emptyList()
+        scope.launch {
+            withTimeoutOrNull(25_000) { Engine.ready.first { it } }
+            loading = false
+            search()
+        }
+    }
+
     /** Back from the results to the empty search page (the typed text stays so it can be edited). */
     fun clearResults() {
         results = emptyList()
@@ -65,6 +78,7 @@ object SearchState {
             try {
                 val page = Engine.search(q)
                 results = page.items
+                if (page.items.size == 1 && q.startsWith("http")) UiState.expandedUrl = page.items[0].url
                 corrected = page.corrected
                 didYouMean = page.didYouMean
                 moreToken = page.more

@@ -43,9 +43,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "2.6"
+const val APP_VERSION = "3.0"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
@@ -67,10 +68,13 @@ fun AppRoot() {
     val focus = LocalFocusManager.current
 
     // Android's Back key: step back one level at a time, and only leave the app from the Search home.
-    val canGoBack = Nav.tab != 0 || SearchState.focused || UiState.qOpenUrl != null ||
+    val playerOpen = Playback.current != null && Playback.expanded
+    val canGoBack = playerOpen || Nav.tab != 0 || SearchState.focused || UiState.qOpenUrl != null ||
         UiState.expandedUrl != null || SearchState.results.isNotEmpty() || SearchState.error != null
     BackHandler(enabled = canGoBack) {
         when {
+            Playback.fullscreen -> Playback.fullscreen = false
+            playerOpen -> Playback.expanded = false          // minimize, like YouTube
             Nav.tab != 0 -> Nav.tab = 0
             SearchState.focused -> focus.clearFocus()
             UiState.qOpenUrl != null -> UiState.qOpenUrl = null
@@ -86,9 +90,20 @@ fun AppRoot() {
         ) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
+    // keeps the seek bar and times moving while something is open
+    LaunchedEffect(Playback.current != null) {
+        while (Playback.current != null) {
+            Playback.refresh()
+            delay(250)
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
+          Column {
+            MiniPlayer()
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                 NavigationBarItem(
                     selected = Nav.tab == 0, onClick = { Nav.tab = 0 },
@@ -108,6 +123,7 @@ fun AppRoot() {
                     icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") },
                 )
             }
+          }
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
@@ -117,6 +133,8 @@ fun AppRoot() {
                 else -> SettingsScreen()
             }
         }
+    }
+    if (playerOpen) FullPlayer()
     }
 }
 
