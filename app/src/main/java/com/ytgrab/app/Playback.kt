@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -50,6 +51,12 @@ object Playback {
     var error by mutableStateOf<String?>(null)
     var positionMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
+    var bufferedMs by mutableLongStateOf(0L)
+    var videoW by mutableIntStateOf(0)          // real picture size, filled in once the first frame is known
+    var videoH by mutableIntStateOf(0)
+
+    /** True for upright videos (phone-shaped), so fullscreen can stay portrait. */
+    val portrait: Boolean get() = videoW in 1 until videoH
     var opts by mutableStateOf<StreamOptions?>(null)
 
     private var player: ExoPlayer? = null
@@ -67,6 +74,12 @@ object Playback {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_ENDED) isPlaying = false
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                val turned = videoSize.unappliedRotationDegrees % 180 != 0
+                videoW = if (turned) videoSize.height else videoSize.width
+                videoH = if (turned) videoSize.width else videoSize.height
             }
 
             override fun onPlayerError(e: PlaybackException) {
@@ -97,21 +110,28 @@ object Playback {
 
     // ---------------------------------------------------------------- opening
 
-    fun open(ctx: Context, item: SearchItem) {
-        start(ctx, PlayItem(item.title, item.channel, item.thumb, item.url, null, item.durationSec), Prefs.mode)
+    /** [startMode] / [startHeight] carry what was chosen on the result card (null / 0 = use the defaults). */
+    fun open(ctx: Context, item: SearchItem, startMode: Mode? = null, startHeight: Int = 0) {
+        start(
+            ctx, PlayItem(item.title, item.channel, item.thumb, item.url, null, item.durationSec),
+            startMode ?: Prefs.mode, startHeight,
+        )
     }
 
     fun openLocal(ctx: Context, title: String, thumb: String, uri: String, audio: Boolean) {
-        start(ctx, PlayItem(title, "", thumb, null, uri, 0L), if (audio) Mode.AUDIO else Mode.VIDEO)
+        start(ctx, PlayItem(title, "", thumb, null, uri, 0L), if (audio) Mode.AUDIO else Mode.VIDEO, 0)
     }
 
-    private fun start(ctx: Context, item: PlayItem, startMode: Mode) {
+    private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int) {
         job?.cancel()
         current = item
         expanded = true
         fullscreen = false
         mode = startMode
-        height = 0
+        height = startHeight
+        videoW = 0
+        videoH = 0
+        bufferedMs = 0L
         speed = 1f
         error = null
         opts = null
@@ -222,6 +242,7 @@ object Playback {
     fun refresh() {
         val p = player ?: return
         positionMs = p.currentPosition
+        bufferedMs = p.bufferedPosition
         val d = p.duration
         if (d > 0) durationMs = d
     }

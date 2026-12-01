@@ -390,7 +390,9 @@ fun ResultRow(item: SearchItem) {
                 if (Prefs.showThumbs) {
                     Box(
                         Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(14.dp))
-                            .clickable { Playback.open(ctx, item) },
+                            .clickable {
+                                Playback.open(ctx, item, mode, if (height in 1 until Prefs.playHeight) height else 0)
+                            },
                     ) {
                         AsyncImage(
                             model = item.thumb,

@@ -7,10 +7,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -43,10 +47,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -58,9 +60,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -79,6 +90,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
 private fun clock(ms: Long): String {
@@ -86,16 +99,21 @@ private fun clock(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
-/** Rotates to landscape and hides the system bars while the player is fullscreen. */
+/**
+ * Fullscreen like YouTube: upright videos stay portrait and fill the screen,
+ * wide videos turn the phone to landscape. System bars are hidden in both.
+ */
 @Composable
-private fun FullscreenEffect(fullscreen: Boolean) {
+private fun FullscreenEffect(fullscreen: Boolean, portrait: Boolean) {
     val view = LocalView.current
     val activity = LocalContext.current as? Activity
-    DisposableEffect(fullscreen) {
+    DisposableEffect(fullscreen, portrait) {
         if (activity != null) {
             val c = WindowCompat.getInsetsController(activity.window, view)
             if (fullscreen) {
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                activity.requestedOrientation =
+                    if (portrait) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 c.hide(WindowInsetsCompat.Type.systemBars())
                 c.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             } else {
@@ -112,12 +130,159 @@ private fun FullscreenEffect(fullscreen: Boolean) {
     }
 }
 
+// ---------------------------------------------------------------- drawn icons (crisp at any size)
+
 @Composable
-private fun CtlButton(label: String, size: Dp, fontSize: Int = 22, onClick: () -> Unit) {
+private fun PlayPauseIcon(playing: Boolean, dp: Dp, tint: Color = Color.White) {
+    Canvas(Modifier.size(dp)) {
+        val w = this.size.width
+        val h = this.size.height
+        if (playing) {
+            val barW = w * 0.2f
+            val gap = w * 0.17f
+            val barH = h * 0.6f
+            val left = (w - (2 * barW + gap)) / 2f
+            val top = (h - barH) / 2f
+            drawRoundRect(tint, Offset(left, top), Size(barW, barH), CornerRadius(barW * 0.3f))
+            drawRoundRect(tint, Offset(left + barW + gap, top), Size(barW, barH), CornerRadius(barW * 0.3f))
+        } else {
+            val tri = Path().apply {
+                moveTo(w * 0.32f, h * 0.2f)
+                lineTo(w * 0.32f, h * 0.8f)
+                lineTo(w * 0.80f, h * 0.5f)
+                close()
+            }
+            drawPath(tri, tint)
+            drawPath(tri, tint, style = Stroke(width = w * 0.09f, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** Circular arrow with "10" inside: forward = clockwise, back = counter-clockwise. */
+@Composable
+private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White) {
+    Box(Modifier.size(dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = this.size.minDimension
+            val stroke = s * 0.075f
+            val r = s * 0.40f
+            val cx = s / 2f
+            val cy = s / 2f
+            val a0 = if (forward) -65f else -115f
+            val sweep = if (forward) 300f else -300f
+            drawArc(
+                color = tint, startAngle = a0, sweepAngle = sweep, useCenter = false,
+                topLeft = Offset(cx - r, cy - r), size = Size(2 * r, 2 * r),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            // arrow head at the end of the arc
+            val end = Math.toRadians((a0 + sweep).toDouble())
+            val ex = cx + r * cos(end).toFloat()
+            val ey = cy + r * sin(end).toFloat()
+            val tx = if (forward) -sin(end).toFloat() else sin(end).toFloat()   // direction of travel
+            val ty = if (forward) cos(end).toFloat() else -cos(end).toFloat()
+            val nx = cos(end).toFloat()                                         // across the arc
+            val ny = sin(end).toFloat()
+            val head = s * 0.17f
+            val tri = Path().apply {
+                moveTo(ex + tx * head, ey + ty * head)
+                lineTo(ex + nx * head * 0.8f, ey + ny * head * 0.8f)
+                lineTo(ex - nx * head * 0.8f, ey - ny * head * 0.8f)
+                close()
+            }
+            drawPath(tri, tint)
+            drawPath(tri, tint, style = Stroke(width = stroke * 0.6f, join = StrokeJoin.Round))
+        }
+        Text("10", color = tint, fontSize = (dp.value * 0.28f).sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun FullscreenIcon(exit: Boolean, dp: Dp, tint: Color = Color.White) {
+    Canvas(Modifier.size(dp)) {
+        val w = this.size.width
+        val pad = w * 0.18f
+        val len = w * 0.26f
+        val st = Stroke(width = w * 0.085f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun corner(px: Float, py: Float, dx: Float, dy: Float) {
+            val p = Path().apply {
+                moveTo(px + dx * len, py)
+                lineTo(px, py)
+                lineTo(px, py + dy * len)
+            }
+            drawPath(p, tint, style = st)
+        }
+        if (!exit) {
+            corner(pad, pad, 1f, 1f)
+            corner(w - pad, pad, -1f, 1f)
+            corner(pad, w - pad, 1f, -1f)
+            corner(w - pad, w - pad, -1f, -1f)
+        } else {
+            val k = len * 0.9f
+            corner(pad + k, pad + k, -1f, -1f)
+            corner(w - pad - k, pad + k, 1f, -1f)
+            corner(pad + k, w - pad - k, -1f, 1f)
+            corner(w - pad - k, w - pad - k, 1f, 1f)
+        }
+    }
+}
+
+@Composable
+private fun RoundTap(dp: Dp, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(size).clip(CircleShape).background(Color(0x55000000)).clickable(onClick = onClick),
+        Modifier.size(dp).clip(CircleShape).background(background).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, fontSize = fontSize.sp) }
+    ) { content() }
+}
+
+@Composable
+private fun Pill(text: String, onClick: () -> Unit) {
+    Text(
+        text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0x55000000))
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+    )
+}
+
+/** Thin YouTube-style seek bar: grows while dragging, shows how much is buffered. */
+@Composable
+private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+    var width by remember { mutableIntStateOf(1) }
+    var dragging by remember { mutableStateOf(false) }
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier
+            .height(30.dp)
+            .onSizeChanged { width = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures { o ->
+                    onDrag((o.x / width).coerceIn(0f, 1f))
+                    onDone()
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> dragging = true; onDrag((o.x / width).coerceIn(0f, 1f)) },
+                    onDragEnd = { dragging = false; onDone() },
+                    onDragCancel = { dragging = false; onDone() },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        onDrag((change.position.x / width).coerceIn(0f, 1f))
+                    },
+                )
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val h = if (dragging) 5.dp.toPx() else 3.dp.toPx()
+            val y = this.size.height / 2f
+            val w = this.size.width
+            val top = y - h / 2f
+            drawRoundRect(Color(0x55FFFFFF), Offset(0f, top), Size(w, h), CornerRadius(h / 2f))
+            drawRoundRect(Color(0x88FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
+            drawRoundRect(accent, Offset(0f, top), Size(w * frac.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
+            drawCircle(accent, if (dragging) 8.dp.toPx() else 6.dp.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
+        }
+    }
 }
 
 @Composable
@@ -139,21 +304,22 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     val clip = LocalClipboardManager.current
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
-    var flash by remember { mutableStateOf<String?>(null) }
+    var flashSide by remember { mutableIntStateOf(0) }      // -1 left, 1 right, 0 none
+    var flashKey by remember { mutableIntStateOf(0) }
     var drag by remember { mutableStateOf<Float?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(controls, Playback.isPlaying, touch) {
-        if (controls && Playback.isPlaying && !speedOpen && !qualityOpen) {
+    LaunchedEffect(controls, Playback.isPlaying, touch, drag, speedOpen, qualityOpen) {
+        if (controls && Playback.isPlaying && drag == null && !speedOpen && !qualityOpen) {
             delay(3500)
             controls = false
         }
     }
-    LaunchedEffect(flash) {
-        if (flash != null) {
-            delay(600)
-            flash = null
+    LaunchedEffect(flashKey) {
+        if (flashKey > 0) {
+            delay(550)
+            flashSide = 0
         }
     }
 
@@ -166,11 +332,12 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     onDoubleTap = { o ->
                         if (o.x < size.width / 2f) {
                             Playback.seekBy(-10_000)
-                            flash = "⏪  10 s"
+                            flashSide = -1
                         } else {
                             Playback.seekBy(10_000)
-                            flash = "10 s  ⏩"
+                            flashSide = 1
                         }
+                        flashKey++
                         touch++
                     },
                 )
@@ -192,12 +359,20 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
             AudioArt(item)
         }
 
-        flash?.let {
-            Text(
-                it, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.align(Alignment.Center).clip(RoundedCornerShape(24.dp))
-                    .background(Color(0x99000000)).padding(horizontal = 18.dp, vertical = 10.dp),
-            )
+        // double-tap feedback on the side that was tapped
+        if (flashSide != 0) {
+            Box(
+                Modifier
+                    .align(if (flashSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 40.dp)
+                    .size(96.dp).clip(CircleShape).background(Color(0x55000000)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    SeekIcon(flashSide > 0, 38.dp)
+                    Text("10 seconds", color = Color.White, fontSize = 10.sp)
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -205,20 +380,29 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
             enter = fadeIn(), exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
         ) {
-            Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
-                // top: minimize, speed, quality
+            Box(Modifier.fillMaxSize().background(Color(0x22000000))) {
+                // soft shadows so white controls stay readable on bright pictures
+                Box(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().height(90.dp)
+                        .background(Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent))),
+                )
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))),
+                )
+
+                // top: minimize on the left, speed and quality on the right
                 Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 4.dp),
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TextButton(onClick = { if (Playback.fullscreen) Playback.fullscreen = false else Playback.expanded = false }) {
-                        Text("⌄", color = Color.White, fontSize = 26.sp)
+                    IconButton(onClick = { if (Playback.fullscreen) Playback.fullscreen = false else Playback.expanded = false }) {
+                        Icon(Icons.Default.KeyboardArrowDown, "Minimize", Modifier.size(32.dp), tint = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
                     Box {
-                        TextButton(onClick = { speedOpen = true; touch++ }) {
-                            Text(if (Playback.speed == 1f) "1x" else "${Playback.speed}x", color = Color.White)
-                        }
+                        Pill(if (Playback.speed == 1f) "1x" else "${Playback.speed}x") { speedOpen = true; touch++ }
                         DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
                             listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { s ->
                                 DropdownMenuItem(
@@ -230,9 +414,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     }
                     if (Playback.mode == Mode.VIDEO && item.pageUrl != null) {
                         Box {
-                            TextButton(onClick = { qualityOpen = true; touch++ }) {
-                                Text(if (Playback.height == 0) "Auto" else "${Playback.height}p", color = Color.White)
-                            }
+                            Pill(if (Playback.height == 0) "Auto" else "${Playback.height}p") { qualityOpen = true; touch++ }
                             DropdownMenu(expanded = qualityOpen, onDismissRequest = { qualityOpen = false }) {
                                 val list = Playback.opts?.video.orEmpty()
                                 if (list.isEmpty()) {
@@ -249,43 +431,51 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     }
                 }
 
-                // centre: back 10, play / pause (or spinner), forward 10
+                // centre: back 10, play / pause, forward 10
                 Row(
                     Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CtlButton("⏪", 46.dp) { Playback.seekBy(-10_000); touch++ }
-                    if (Playback.loading || Playback.buffering) {
-                        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color.White)
+                    RoundTap(52.dp, Color.Transparent, { Playback.seekBy(-10_000); touch++ }) { SeekIcon(false, 40.dp) }
+                    RoundTap(72.dp, Color(0x66000000), { if (!Playback.loading) { Playback.togglePlay(); touch++ } }) {
+                        if (Playback.loading || Playback.buffering) {
+                            CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp)
+                        } else {
+                            Crossfade(targetState = Playback.isPlaying, label = "playpause") { playing ->
+                                PlayPauseIcon(playing, 38.dp)
+                            }
                         }
-                    } else {
-                        CtlButton(if (Playback.isPlaying) "⏸" else "▶", 64.dp, 28) { Playback.togglePlay(); touch++ }
                     }
-                    CtlButton("⏩", 46.dp) { Playback.seekBy(10_000); touch++ }
+                    RoundTap(52.dp, Color.Transparent, { Playback.seekBy(10_000); touch++ }) { SeekIcon(true, 40.dp) }
                 }
 
-                // bottom: time, seek bar, fullscreen
-                Row(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 12.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                // bottom: time + fullscreen, then the seek bar along the edge
+                Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp)) {
                     val frac = drag ?: if (Playback.durationMs > 0) Playback.positionMs.toFloat() / Playback.durationMs else 0f
-                    Text(clock((frac * Playback.durationMs).toLong()), color = Color.White, fontSize = 12.sp)
-                    Slider(
-                        value = frac.coerceIn(0f, 1f),
-                        onValueChange = { drag = it; touch++ },
-                        onValueChangeFinished = {
+                    val shown = if (drag != null) (frac * Playback.durationMs).toLong() else Playback.positionMs
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            clock(shown) + "  /  " + clock(Playback.durationMs),
+                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (Playback.mode == Mode.VIDEO) {
+                            RoundTap(40.dp, Color.Transparent, { Playback.fullscreen = !Playback.fullscreen; touch++ }) {
+                                FullscreenIcon(Playback.fullscreen, 24.dp)
+                            }
+                        }
+                    }
+                    SeekBar(
+                        frac = frac,
+                        buffered = if (Playback.durationMs > 0) Playback.bufferedMs.toFloat() / Playback.durationMs else 0f,
+                        onDrag = { drag = it; touch++ },
+                        onDone = {
                             drag?.let { Playback.seekTo((it * Playback.durationMs).toLong()) }
                             drag = null
                         },
-                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                     )
-                    Text(clock(Playback.durationMs), color = Color.White, fontSize = 12.sp)
-                    TextButton(onClick = { Playback.fullscreen = !Playback.fullscreen; touch++ }) {
-                        Text(if (Playback.fullscreen) "⤡" else "⛶", color = Color.White, fontSize = 20.sp)
-                    }
                 }
             }
         }
@@ -399,14 +589,16 @@ private fun PlayerInfo(item: PlayItem) {
 @Composable
 fun FullPlayer() {
     val item = Playback.current ?: return
-    FullscreenEffect(Playback.fullscreen)
+    FullscreenEffect(Playback.fullscreen, Playback.portrait)
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (Playback.fullscreen) {
             VideoArea(item, Modifier.fillMaxSize())
         } else {
+            // upright videos get a taller picture, like YouTube
+            val ratio = if (Playback.mode == Mode.VIDEO && Playback.portrait) 0.8f else 16f / 9f
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.fillMaxWidth().background(Color.Black).statusBarsPadding()) {
-                    VideoArea(item, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                    VideoArea(item, Modifier.fillMaxWidth().aspectRatio(ratio))
                 }
                 PlayerInfo(item)
             }
@@ -446,7 +638,7 @@ fun MiniPlayer() {
                     )
                 }
                 IconButton(onClick = { Playback.togglePlay() }) {
-                    Text(if (Playback.isPlaying) "⏸" else "▶", fontSize = 20.sp)
+                    PlayPauseIcon(Playback.isPlaying, 26.dp, MaterialTheme.colorScheme.onSurface)
                 }
                 IconButton(onClick = { Playback.close() }) { Icon(Icons.Default.Close, "Close player") }
             }
