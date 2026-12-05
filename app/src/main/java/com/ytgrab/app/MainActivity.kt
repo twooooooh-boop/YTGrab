@@ -1,0 +1,82 @@
+package com.ytgrab.app
+
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            YTGrabTheme { AppRoot() }
+        }
+        addOnPictureInPictureModeChangedListener { info ->
+            Playback.inPip = info.isInPictureInPictureMode
+        }
+        if (savedInstanceState == null) handleIntent(intent)
+    }
+
+    private var autoPip = false
+
+    private fun pipParams(autoEnter: Boolean): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder()
+        val w = Playback.videoW
+        val h = Playback.videoH
+        if (w > 0 && h > 0) {
+            val r = (w.toFloat() / h).coerceIn(0.42f, 2.38f)
+            b.setAspectRatio(Rational((r * 1000).toInt(), 1000))
+        }
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoEnter)
+        return b.build()
+    }
+
+    /** Called by the player: on Android 12+ the phone then enters picture-in-picture by itself when you go Home. */
+    fun setAutoPip(on: Boolean) {
+        autoPip = on
+        if (Build.VERSION.SDK_INT >= 31) {
+            try { setPictureInPictureParams(pipParams(on)) } catch (_: Throwable) {}
+        }
+    }
+
+    /** The PiP button in the player. */
+    fun enterPip() {
+        try { enterPictureInPictureMode(pipParams(false)) } catch (_: Throwable) {}
+    }
+
+    // Android 10-11: go to picture-in-picture when you leave the app while a video plays
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < 31 && autoPip) enterPip()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    // like free YouTube: playback stops when you leave the app
+    override fun onStop() {
+        super.onStop()
+        Playback.pause()
+    }
+
+    /** A link shared from YouTube (Share -> YTGrab) or opened with "Open with". */
+    private fun handleIntent(i: Intent?) {
+        val it = i ?: return
+        val text = when (it.action) {
+            Intent.ACTION_SEND -> it.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> it.dataString
+            else -> null
+        } ?: return
+        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        Nav.tab = 0
+        SearchState.openLink(url)
+    }
+}
