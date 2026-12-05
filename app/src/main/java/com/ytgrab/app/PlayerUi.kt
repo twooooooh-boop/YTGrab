@@ -548,9 +548,13 @@ private fun PlayerInfo(item: PlayItem) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val o = Playback.opts
+    var vSel by remember(item.pageUrl) { mutableStateOf<Int?>(null) }          // null = same quality as playing
+    var aSel by remember(item.pageUrl) { mutableStateOf(Prefs.audioBitrate) }
+    var qMenu by remember { mutableStateOf(false) }
+    val vHeight = vSel ?: Playback.height
     val bytes = o?.let {
-        if (Playback.mode == Mode.VIDEO) pickVideo(it, Playback.height, fallbackBest = false)?.bytes
-        else pickAudio(it, "Best")?.bytes
+        if (Playback.mode == Mode.VIDEO) pickVideo(it, vHeight, fallbackBest = false)?.bytes
+        else pickAudio(it, aSel, fallbackBest = false)?.bytes
     } ?: 0L
 
     Column(
@@ -570,12 +574,40 @@ private fun PlayerInfo(item: PlayItem) {
 
         val page = item.pageUrl
         if (page != null) {
+            // what quality to download (video: heights with sizes, audio: bitrates)
+            val choices = if (Playback.mode == Mode.VIDEO) videoChoices(o) else audioChoices(o)
+            val qLabel = if (Playback.mode == Mode.VIDEO) (if (vHeight == 0) "Best" else "${vHeight}p")
+            else (if (aSel == "Best") "Best" else "$aSel kbps")
+            Box(Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = { qMenu = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                    Text("Download quality:  $qLabel  ▾")
+                }
+                DropdownMenu(expanded = qMenu, onDismissRequest = { qMenu = false }) {
+                    if (choices.isEmpty()) {
+                        DropdownMenuItem(text = { Text("Loading…") }, onClick = { qMenu = false })
+                    }
+                    choices.forEach { c ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(c.title)
+                                    Text(c.sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            onClick = {
+                                if (Playback.mode == Mode.VIDEO) vSel = c.key.toIntOrNull() ?: 0 else aSel = c.key
+                                qMenu = false
+                            },
+                        )
+                    }
+                }
+            }
             Button(
                 onClick = {
                     val s = SearchItem(page, item.title, item.channel, item.durationSec, page, item.thumb)
                     DownloadCenter.enqueue(
                         ctx, listOf(s),
-                        Prefs.options().copy(mode = Playback.mode, videoHeight = Playback.height, audioBitrate = "Best"),
+                        Prefs.options().copy(mode = Playback.mode, videoHeight = vHeight, audioBitrate = aSel),
                     )
                     Toast.makeText(ctx, "Added to queue", Toast.LENGTH_SHORT).show()
                     if (Prefs.openQueueAfterAdd) {
@@ -587,7 +619,8 @@ private fun PlayerInfo(item: PlayItem) {
             ) {
                 Text(
                     "⬇  Download " + (if (Playback.mode == Mode.VIDEO) "video" else "audio") +
-                        (if (Playback.mode == Mode.VIDEO && Playback.height > 0) " ${Playback.height}p" else "") +
+                        (if (Playback.mode == Mode.VIDEO && vHeight > 0) " ${vHeight}p" else "") +
+                        (if (Playback.mode == Mode.AUDIO && aSel != "Best") " $aSel kbps" else "") +
                         (if (bytes > 0) "  ·  ${fmtSize(bytes)}" else "")
                 )
             }
@@ -598,6 +631,7 @@ private fun PlayerInfo(item: PlayItem) {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, "${item.title}\n$page")
                         }
+                        (ctx as? MainActivity)?.skipPip = true
                         ctx.startActivity(Intent.createChooser(send, "Share"))
                     },
                     modifier = Modifier.weight(1f),
@@ -630,7 +664,7 @@ fun FullPlayer() {
         pipHost?.setAutoPip(pipOk)
         onDispose { pipHost?.setAutoPip(false) }
     }
-    LaunchedEffect(Playback.isPlaying, Playback.inPip) { pipHost?.refreshPip() }
+    LaunchedEffect(Playback.isPlaying, Playback.inPip, Playback.videoW, Playback.videoH) { pipHost?.refreshPip() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (Playback.fullscreen || Playback.inPip) {
             VideoArea(item, Modifier.fillMaxSize())

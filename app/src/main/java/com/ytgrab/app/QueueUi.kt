@@ -28,7 +28,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +72,11 @@ fun QueueScreen(tasks: List<DownloadTask>) {
             if (tasks.isEmpty()) "Nothing yet" else "$active active · $done finished",
         ) {
             if (tasks.any { it.state != TaskState.QUEUED && it.state != TaskState.RUNNING }) {
-                TextButton(onClick = { DownloadCenter.clearFinished() }) { Text("Clear finished") }
+                ClearMenu(
+                    onAll = { toastCleared(ctx, DownloadCenter.clear("all"), "all", "download") },
+                    onFinished = { toastCleared(ctx, DownloadCenter.clear("finished"), "finished", "download") },
+                    onUnfinished = { toastCleared(ctx, DownloadCenter.clear("unfinished"), "unfinished", "download") },
+                )
             }
         }
 
@@ -173,7 +176,10 @@ fun QueueScreen(tasks: List<DownloadTask>) {
                                 }
                             }
                             if (t.state != TaskState.QUEUED && t.state != TaskState.RUNNING) {
-                                IconButton(onClick = { DownloadCenter.remove(t.id) }) {
+                                IconButton(onClick = {
+                                    DownloadCenter.remove(t.id)
+                                    Toast.makeText(ctx, "Removed", Toast.LENGTH_SHORT).show()
+                                }) {
                                     Icon(Icons.Default.Close, "Remove")
                                 }
                             }

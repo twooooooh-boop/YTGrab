@@ -7,5 +7,7 @@ class App : Application() {
         super.onCreate()
         Prefs.load(this)
         Engine.init(this)
+        DownloadCenter.load(this)
+        WatchHistory.load(this)
     }
 }

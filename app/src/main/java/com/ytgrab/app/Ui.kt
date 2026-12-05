@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "3.3"
+const val APP_VERSION = "3.4"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
@@ -120,6 +120,10 @@ fun AppRoot() {
                 )
                 NavigationBarItem(
                     selected = Nav.tab == 2, onClick = { Nav.tab = 2 },
+                    icon = { ClockIcon() }, label = { Text("History") },
+                )
+                NavigationBarItem(
+                    selected = Nav.tab == 3, onClick = { Nav.tab = 3 },
                     icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") },
                 )
             }
@@ -130,6 +134,7 @@ fun AppRoot() {
             when (Nav.tab) {
                 0 -> SearchScreen()
                 1 -> QueueScreen(tasks)
+                2 -> WatchHistoryScreen()
                 else -> SettingsScreen()
             }
         }

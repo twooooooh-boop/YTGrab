@@ -56,10 +56,8 @@ class MainActivity : ComponentActivity() {
         val b = PictureInPictureParams.Builder()
         val w = Playback.videoW
         val h = Playback.videoH
-        if (w > 0 && h > 0) {
-            val r = (w.toFloat() / h).coerceIn(0.42f, 2.38f)
-            b.setAspectRatio(Rational((r * 1000).toInt(), 1000))
-        }
+        val r = if (w > 0 && h > 0) (w.toFloat() / h).coerceIn(0.42f, 2.38f) else 16f / 9f
+        b.setAspectRatio(Rational((r * 1000).toInt(), 1000))
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoEnter)
         b.setActions(PipControls.actions(this))
         return b.build()
@@ -78,10 +76,22 @@ class MainActivity : ComponentActivity() {
         try { enterPictureInPictureMode(pipParams(false)) } catch (_: Throwable) {}
     }
 
-    // Android 10-11: go to picture-in-picture when you leave the app while a video plays
+    /** Set by buttons that open another screen on purpose (Share), so they don't start picture-in-picture. */
+    var skipPip = false
+
+    override fun onResume() {
+        super.onResume()
+        skipPip = false
+    }
+
+    // Home or Recents while a video is playing or loading (not paused): go to picture-in-picture
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (Build.VERSION.SDK_INT < 31 && autoPip) enterPip()
+        if (skipPip) {
+            skipPip = false
+            return
+        }
+        if (autoPip && !isInPictureInPictureMode) enterPip()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -93,6 +103,7 @@ class MainActivity : ComponentActivity() {
     // like free YouTube: playback stops when you leave the app
     override fun onStop() {
         super.onStop()
+        WatchHistory.flush()
         Playback.pause()
     }
 

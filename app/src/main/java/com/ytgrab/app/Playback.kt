@@ -8,15 +8,20 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.net.Uri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -26,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Something the player can play: a YouTube page (streamed) or a file on the phone. */
 class PlayItem(
@@ -58,8 +64,12 @@ object Playback {
     var inPip by mutableStateOf(false)          // true while the picture-in-picture window is showing
 
     /** Auto picture-in-picture only for a playing video whose full player is open. */
+    var wantsPlay by mutableStateOf(false)      // true unless the video is paused or finished
+
+    /** Auto picture-in-picture for a video that is not paused (playing or still loading), full player open. */
     val canPip: Boolean
-        get() = current != null && expanded && mode == Mode.VIDEO && isPlaying && error == null
+        get() = current != null && expanded && mode == Mode.VIDEO && error == null &&
+            (isPlaying || buffering || loading || wantsPlay)
 
     /** True for upright videos (phone-shaped), so fullscreen can stay portrait. */
     val portrait: Boolean get() = videoW in 1 until videoH
@@ -77,9 +87,17 @@ object Playback {
                 isPlaying = playing
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                wantsPlay = playWhenReady && p.playbackState != Player.STATE_ENDED
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_ENDED) isPlaying = false
+                wantsPlay = state != Player.STATE_ENDED && p.playWhenReady
+                if (state == Player.STATE_ENDED) {
+                    isPlaying = false
+                    WatchHistory.markDone()
+                }
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -97,8 +115,43 @@ object Playback {
         return p
     }
 
+    // everything that is played is also kept on disk, so switching Video <-> Audio (or seeking back)
+    // reuses what was already loaded instead of downloading it again
+    private var cache: SimpleCache? = null
+
+    private fun cacheOf(ctx: Context): SimpleCache? {
+        cache?.let { return it }
+        return try {
+            val app = ctx.applicationContext
+            SimpleCache(
+                File(app.cacheDir, "play"),
+                LeastRecentlyUsedCacheEvictor(512L * 1024 * 1024),
+                StandaloneDatabaseProvider(app),
+            ).also { cache = it }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    /** Same video + same stream = same cache entry, even after the link was refreshed. */
+    private fun cacheKey(uri: Uri): String {
+        val id = uri.getQueryParameter("id")
+        val itag = uri.getQueryParameter("itag")
+        if (id == null || itag == null) return uri.toString()
+        return "yt:$id:$itag:${uri.getQueryParameter("xtags").orEmpty()}:${uri.getQueryParameter("acont").orEmpty()}"
+    }
+
+    private fun factory(ctx: Context): DataSource.Factory {
+        val c = cacheOf(ctx) ?: return upstream
+        return CacheDataSource.Factory()
+            .setCache(c)
+            .setUpstreamDataSourceFactory(upstream)
+            .setCacheKeyFactory { spec -> cacheKey(spec.uri) }
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    }
+
     // every request goes out with the User-Agent of the YouTube app that made the link
-    private val factory: DataSource.Factory by lazy {
+    private val upstream: DataSource.Factory by lazy {
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
@@ -111,8 +164,8 @@ object Playback {
         )
     }
 
-    private fun source(url: String): MediaSource =
-        ProgressiveMediaSource.Factory(factory).createMediaSource(MediaItem.fromUri(url))
+    private fun source(ctx: Context, url: String): MediaSource =
+        ProgressiveMediaSource.Factory(factory(ctx)).createMediaSource(MediaItem.fromUri(url))
 
     // ---------------------------------------------------------------- opening
 
@@ -129,8 +182,10 @@ object Playback {
     }
 
     private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int) {
+        WatchHistory.flush()
         job?.cancel()
         current = item
+        WatchHistory.record(item, startMode == Mode.AUDIO)
         expanded = true
         fullscreen = false
         mode = startMode
@@ -168,13 +223,13 @@ object Playback {
                 val p = exo(ctx)
                 val src: MediaSource = if (mode == Mode.AUDIO) {
                     val a = pickAudio(o, "Best") ?: throw IllegalStateException("No audio stream found")
-                    source(a.stream.content)
+                    source(ctx, a.stream.content)
                 } else {
                     val wanted = if (height == 0) Prefs.playHeight else height
                     val v = pickVideo(o, wanted, fallbackBest = false) ?: throw IllegalStateException("No video stream found")
                     height = v.height
-                    if (v.audio == null) source(v.video.content)
-                    else MergingMediaSource(source(v.video.content), source(v.audio.content))
+                    if (v.audio == null) source(ctx, v.video.content)
+                    else MergingMediaSource(source(ctx, v.video.content), source(ctx, v.audio.content))
                 }
                 p.setMediaSource(src, resumeMs)
                 p.prepare()
@@ -268,9 +323,13 @@ object Playback {
         bufferedMs = p.bufferedPosition
         val d = p.duration
         if (d > 0) durationMs = d
+        WatchHistory.tick(positionMs, durationMs)
     }
 
     fun close() {
+        WatchHistory.flush()
+        WatchHistory.stop()
+        wantsPlay = false
         job?.cancel()
         player?.stop()
         player?.clearMediaItems()

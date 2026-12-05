@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 3
-        versionName = "3.3"
+        versionName = "3.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -80,6 +80,8 @@ dependencies {
     // the player (same engine YouTube-style apps use)
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("androidx.media3:media3-datasource:1.5.1")
+    implementation("androidx.media3:media3-database:1.5.1")
 
     // The same YouTube engine NewPipe uses (GPL-3.0)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")

@@ -1,0 +1,141 @@
+package com.ytgrab.app
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Everything that was opened in the player, newest first. Kept until the user clears it. */
+object WatchHistory {
+    data class Entry(
+        val key: String,
+        val title: String,
+        val channel: String,
+        val thumb: String,
+        val pageUrl: String?,
+        val localUri: String?,
+        val durationSec: Long,
+        val audio: Boolean,
+        val at: Long,
+        val posMs: Long,
+        val durMs: Long,
+        val done: Boolean,
+    )
+
+    var items by mutableStateOf<List<Entry>>(emptyList())
+        private set
+
+    private var sp: SharedPreferences? = null
+    private var currentKey: String? = null
+    private var lastSave = 0L
+
+    fun load(c: Context) {
+        val s = c.getSharedPreferences("ytgrab_watch", Context.MODE_PRIVATE)
+        sp = s
+        val txt = s.getString("items", null) ?: return
+        runCatching {
+            val a = JSONArray(txt)
+            items = (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                Entry(
+                    key = o.optString("key").ifBlank { return@mapNotNull null },
+                    title = o.optString("title"),
+                    channel = o.optString("channel"),
+                    thumb = o.optString("thumb"),
+                    pageUrl = o.optString("pageUrl").ifBlank { null },
+                    localUri = o.optString("localUri").ifBlank { null },
+                    durationSec = o.optLong("durationSec"),
+                    audio = o.optBoolean("audio"),
+                    at = o.optLong("at"),
+                    posMs = o.optLong("posMs"),
+                    durMs = o.optLong("durMs"),
+                    done = o.optBoolean("done"),
+                )
+            }
+        }
+    }
+
+    private fun save() {
+        val a = JSONArray()
+        items.forEach { e ->
+            a.put(
+                JSONObject().apply {
+                    put("key", e.key); put("title", e.title); put("channel", e.channel); put("thumb", e.thumb)
+                    put("pageUrl", e.pageUrl ?: ""); put("localUri", e.localUri ?: "")
+                    put("durationSec", e.durationSec); put("audio", e.audio); put("at", e.at)
+                    put("posMs", e.posMs); put("durMs", e.durMs); put("done", e.done)
+                }
+            )
+        }
+        sp?.edit()?.putString("items", a.toString())?.apply()
+    }
+
+    /** A video or song was opened: put it on top (watching it again moves it up, never duplicates it). */
+    fun record(item: PlayItem, audio: Boolean) {
+        val key = item.pageUrl ?: item.localUri ?: return
+        currentKey = key
+        val e = Entry(
+            key, item.title, item.channel, item.thumb, item.pageUrl, item.localUri,
+            item.durationSec, audio, System.currentTimeMillis(), 0L, item.durationSec * 1000, false,
+        )
+        items = (listOf(e) + items.filterNot { it.key == key }).take(300)
+        lastSave = System.currentTimeMillis()
+        save()
+    }
+
+    private fun write(pos: Long, dur: Long, forceDone: Boolean) {
+        val k = currentKey ?: return
+        items = items.map {
+            if (it.key != k) it else {
+                val d = if (dur > 0) dur else it.durMs
+                it.copy(posMs = pos, durMs = d, done = it.done || forceDone || (d > 0 && pos >= d * 0.92))
+            }
+        }
+        lastSave = System.currentTimeMillis()
+        save()
+    }
+
+    /** Called while playing: remembers how far it got, at most every 5 seconds. */
+    fun tick(pos: Long, dur: Long) {
+        if (currentKey == null || System.currentTimeMillis() - lastSave < 5000) return
+        write(pos, dur, false)
+    }
+
+    fun flush() {
+        if (currentKey == null) return
+        write(Playback.positionMs, Playback.durationMs, false)
+    }
+
+    fun markDone() {
+        if (currentKey == null) return
+        write(Playback.durationMs, Playback.durationMs, true)
+    }
+
+    fun stop() {
+        currentKey = null
+    }
+
+    fun remove(key: String) {
+        items = items.filterNot { it.key == key }
+        save()
+    }
+
+    /** kind: "all", "finished" or "unfinished". Returns how many entries were removed. */
+    fun clear(kind: String): Int {
+        val gone = items.filter {
+            when (kind) {
+                "finished" -> it.done
+                "unfinished" -> !it.done
+                else -> true
+            }
+        }
+        if (gone.isEmpty()) return 0
+        val keys = gone.map { it.key }.toSet()
+        items = items.filterNot { it.key in keys }
+        save()
+        return gone.size
+    }
+}

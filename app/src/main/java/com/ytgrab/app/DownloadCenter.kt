@@ -2,6 +2,7 @@ package com.ytgrab.app
 
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -29,8 +32,71 @@ object DownloadCenter {
         permits = Semaphore(n.coerceAtLeast(1))
     }
 
+    private var sp: SharedPreferences? = null
+
+    /** Reads the saved list, so finished and failed downloads survive closing the app. */
+    fun load(ctx: Context) {
+        val s = ctx.applicationContext.getSharedPreferences("ytgrab_downloads", Context.MODE_PRIVATE)
+        sp = s
+        val txt = s.getString("tasks", null) ?: return
+        runCatching {
+            val a = JSONArray(txt)
+            val list = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { taskFrom(it) } }
+            // downloads that were still running when the app closed can only be retried
+            tasks.value = list.map {
+                if (it.state == TaskState.QUEUED || it.state == TaskState.RUNNING)
+                    it.copy(state = TaskState.FAILED, message = "Interrupted when the app closed. Tap Retry.", progress = 0f)
+                else it
+            }
+        }
+    }
+
+    private fun persist() {
+        val a = JSONArray()
+        tasks.value.takeLast(300).forEach { a.put(taskTo(it)) }
+        sp?.edit()?.putString("tasks", a.toString())?.apply()
+    }
+
+    private fun taskTo(t: DownloadTask) = JSONObject().apply {
+        put("id", t.id)
+        put("iId", t.item.id); put("iTitle", t.item.title); put("iChannel", t.item.channel)
+        put("iDur", t.item.durationSec); put("iUrl", t.item.url); put("iThumb", t.item.thumb)
+        put("mode", t.options.mode.name); put("vh", t.options.videoHeight)
+        put("ab", t.options.audioBitrate); put("threads", t.options.threads)
+        put("state", t.state.name); put("progress", t.progress.toDouble())
+        put("message", t.message); put("details", t.details.take(4000))
+        put("done", t.doneBytes); put("total", t.totalBytes); put("file", t.fileUri)
+    }
+
+    private fun taskFrom(o: JSONObject): DownloadTask? {
+        val id = o.optString("id").ifBlank { return null }
+        val mode = runCatching { Mode.valueOf(o.optString("mode")) }.getOrDefault(Mode.VIDEO)
+        val state = runCatching { TaskState.valueOf(o.optString("state")) }.getOrDefault(TaskState.FAILED)
+        return DownloadTask(
+            id = id,
+            item = SearchItem(
+                o.optString("iId"), o.optString("iTitle"), o.optString("iChannel"),
+                o.optLong("iDur"), o.optString("iUrl"), o.optString("iThumb"),
+            ),
+            options = DownloadOptions(mode, o.optInt("vh"), o.optString("ab", "Best"), o.optInt("threads", 4)),
+            state = state,
+            progress = o.optDouble("progress", 0.0).toFloat(),
+            message = o.optString("message"),
+            details = o.optString("details"),
+            doneBytes = o.optLong("done"),
+            totalBytes = o.optLong("total"),
+            fileUri = o.optString("file"),
+        )
+    }
+
     private fun update(id: String, f: (DownloadTask) -> DownloadTask) {
-        tasks.update { list -> list.map { if (it.id == id) f(it) else it } }
+        var changed = false
+        tasks.update { list ->
+            list.map {
+                if (it.id == id) f(it).also { n -> if (n.state != it.state) changed = true } else it
+            }
+        }
+        if (changed) persist()
     }
 
     private fun startService(app: Context) {
@@ -41,6 +107,7 @@ object DownloadCenter {
         val app = ctx.applicationContext
         val fresh = items.map { DownloadTask(UUID.randomUUID().toString(), it, opts) }
         tasks.update { it + fresh }
+        persist()
         startService(app)
         fresh.forEach { launchTask(app, it) }
     }
@@ -108,11 +175,22 @@ object DownloadCenter {
 
     fun remove(id: String) {
         tasks.update { l -> l.filterNot { it.id == id } }
+        persist()
     }
 
-    fun clearFinished() {
-        tasks.update { l ->
-            l.filter { it.state == TaskState.QUEUED || it.state == TaskState.RUNNING }
+    /** kind: "all", "finished" (done) or "unfinished" (failed / cancelled). Running and queued ones are never removed. */
+    fun clear(kind: String): Int {
+        val gone = tasks.value.filter {
+            it.state != TaskState.QUEUED && it.state != TaskState.RUNNING && when (kind) {
+                "finished" -> it.state == TaskState.DONE
+                "unfinished" -> it.state != TaskState.DONE
+                else -> true
+            }
         }
+        if (gone.isEmpty()) return 0
+        val ids = gone.map { it.id }.toSet()
+        tasks.update { l -> l.filterNot { it.id in ids } }
+        persist()
+        return gone.size
     }
 }
