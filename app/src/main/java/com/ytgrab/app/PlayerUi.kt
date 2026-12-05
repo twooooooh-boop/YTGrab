@@ -630,6 +630,7 @@ fun FullPlayer() {
         pipHost?.setAutoPip(pipOk)
         onDispose { pipHost?.setAutoPip(false) }
     }
+    LaunchedEffect(Playback.isPlaying, Playback.inPip) { pipHost?.refreshPip() }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (Playback.fullscreen || Playback.inPip) {
             VideoArea(item, Modifier.fillMaxSize())

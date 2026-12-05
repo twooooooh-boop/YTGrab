@@ -1,13 +1,17 @@
 package com.ytgrab.app
 
 import android.app.PictureInPictureParams
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -16,6 +20,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             YTGrabTheme { AppRoot() }
         }
+        ContextCompat.registerReceiver(
+            this, pipReceiver, IntentFilter(PipControls.ACTION), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         addOnPictureInPictureModeChangedListener { info ->
             Playback.inPip = info.isInPictureInPictureMode
         }
@@ -23,6 +30,27 @@ class MainActivity : ComponentActivity() {
     }
 
     private var autoPip = false
+
+    // taps on the picture-in-picture buttons
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.getIntExtra(PipControls.EXTRA, -1)) {
+                0 -> Playback.seekBy(-10_000)
+                1 -> Playback.togglePlay()
+                2 -> Playback.seekBy(10_000)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try { unregisterReceiver(pipReceiver) } catch (_: Throwable) {}
+    }
+
+    /** Re-draws the PiP buttons (the play / pause icon follows the player). */
+    fun refreshPip() {
+        try { setPictureInPictureParams(pipParams(autoPip)) } catch (_: Throwable) {}
+    }
 
     private fun pipParams(autoEnter: Boolean): PictureInPictureParams {
         val b = PictureInPictureParams.Builder()
@@ -33,6 +61,7 @@ class MainActivity : ComponentActivity() {
             b.setAspectRatio(Rational((r * 1000).toInt(), 1000))
         }
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(autoEnter)
+        b.setActions(PipControls.actions(this))
         return b.build()
     }
 
