@@ -27,9 +27,9 @@ object PipControls {
     fun actions(ctx: Context): List<RemoteAction> = listOf(
         RemoteAction(seekIcon(false, secLabel(Prefs.buttonSeek)), "Back ${Prefs.buttonSeek} seconds", "Back ${Prefs.buttonSeek} seconds", pending(ctx, 0)),
         RemoteAction(
-            playIcon(!Playback.isPlaying),
-            if (Playback.isPlaying) "Pause" else "Play",
-            if (Playback.isPlaying) "Pause" else "Play",
+            if (Playback.loading || Playback.buffering) loadingIcon() else playIcon(!Playback.isPlaying),
+            if (Playback.loading || Playback.buffering) "Loading" else if (Playback.isPlaying) "Pause" else "Play",
+            if (Playback.loading || Playback.buffering) "Loading" else if (Playback.isPlaying) "Pause" else "Play",
             pending(ctx, 1),
         ),
         RemoteAction(seekIcon(true, secLabel(Prefs.buttonSeek)), "Forward ${Prefs.buttonSeek} seconds", "Forward ${Prefs.buttonSeek} seconds", pending(ctx, 2)),
@@ -38,6 +38,16 @@ object PipControls {
     private const val S = 96
 
     private fun fill() = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
+
+    /** Shown instead of play / pause while the video is loading or buffering. */
+    private fun loadingIcon(): Icon {
+        val bmp = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = S * 0.09f; strokeCap = Paint.Cap.ROUND
+        }
+        Canvas(bmp).drawArc(RectF(S * 0.25f, S * 0.25f, S * 0.75f, S * 0.75f), -90f, 270f, false, line)
+        return Icon.createWithBitmap(bmp)
+    }
 
     private fun playIcon(showPlay: Boolean): Icon {
         val bmp = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)

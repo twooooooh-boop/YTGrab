@@ -135,7 +135,7 @@ private fun FullscreenEffect(fullscreen: Boolean, portrait: Boolean) {
 // ---------------------------------------------------------------- drawn icons (crisp at any size)
 
 @Composable
-private fun PlayPauseIcon(playing: Boolean, dp: Dp, tint: Color = Color.White) {
+fun PlayPauseIcon(playing: Boolean, dp: Dp, tint: Color = Color.White) {
     Canvas(Modifier.size(dp)) {
         val w = this.size.width
         val h = this.size.height
@@ -162,7 +162,7 @@ private fun PlayPauseIcon(playing: Boolean, dp: Dp, tint: Color = Color.White) {
 
 /** Circular arrow with "10" inside: forward = clockwise, back = counter-clockwise. */
 @Composable
-private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White, label: String = "10") {
+fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White, label: String = "10") {
     Box(Modifier.size(dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension
@@ -200,7 +200,7 @@ private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White, label:
 }
 
 @Composable
-private fun FullscreenIcon(exit: Boolean, dp: Dp, tint: Color = Color.White) {
+fun FullscreenIcon(exit: Boolean, dp: Dp, tint: Color = Color.White) {
     Canvas(Modifier.size(dp)) {
         val w = this.size.width
         val pad = w * 0.18f
@@ -244,7 +244,7 @@ private fun PipIcon(dp: Dp, tint: Color = Color.White) {
 }
 
 @Composable
-private fun RoundTap(dp: Dp, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
+fun RoundTap(dp: Dp, background: Color, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier.size(dp).clip(CircleShape).background(background).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -698,7 +698,9 @@ fun FullPlayer() {
         pipHost?.setAutoPip(pipOk)
         onDispose { pipHost?.setAutoPip(false) }
     }
-    LaunchedEffect(Playback.isPlaying, Playback.inPip, Playback.videoW, Playback.videoH) { pipHost?.refreshPip() }
+    LaunchedEffect(Playback.isPlaying, Playback.inPip, Playback.videoW, Playback.videoH, Playback.loading, Playback.buffering) {
+        pipHost?.refreshPip()
+    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (Playback.fullscreen || Playback.inPip) {
             VideoArea(item, Modifier.fillMaxSize())
@@ -719,7 +721,7 @@ fun FullPlayer() {
 @Composable
 fun MiniPlayer() {
     val item = Playback.current ?: return
-    if (Playback.expanded) return
+    if (Playback.expanded || Playback.mode == Mode.VIDEO) return
     Surface(
         Modifier.fillMaxWidth().clickable { Playback.expanded = true },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -747,7 +749,11 @@ fun MiniPlayer() {
                     )
                 }
                 IconButton(onClick = { Playback.togglePlay() }) {
-                    PlayPauseIcon(Playback.isPlaying, 26.dp, MaterialTheme.colorScheme.onSurface)
+                    if (Playback.loading || Playback.buffering) {
+                        CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+                    } else {
+                        PlayPauseIcon(Playback.isPlaying, 26.dp, MaterialTheme.colorScheme.onSurface)
+                    }
                 }
                 IconButton(onClick = { Playback.close() }) { Icon(Icons.Default.Close, "Close player") }
             }
