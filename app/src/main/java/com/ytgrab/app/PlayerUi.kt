@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +55,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -160,7 +162,7 @@ private fun PlayPauseIcon(playing: Boolean, dp: Dp, tint: Color = Color.White) {
 
 /** Circular arrow with "10" inside: forward = clockwise, back = counter-clockwise. */
 @Composable
-private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White) {
+private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White, label: String = "10") {
     Box(Modifier.size(dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val s = this.size.minDimension
@@ -193,7 +195,7 @@ private fun SeekIcon(forward: Boolean, dp: Dp, tint: Color = Color.White) {
             drawPath(tri, tint)
             drawPath(tri, tint, style = Stroke(width = stroke * 0.6f, join = StrokeJoin.Round))
         }
-        Text("10", color = tint, fontSize = (dp.value * 0.28f).sp, fontWeight = FontWeight.Bold)
+        Text(label, color = tint, fontSize = (dp.value * (if (label.length >= 3) 0.21f else 0.28f)).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -320,6 +322,24 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     var touch by remember { mutableIntStateOf(0) }
     var flashSide by remember { mutableIntStateOf(0) }      // -1 left, 1 right, 0 none
     var flashKey by remember { mutableIntStateOf(0) }
+    var flashStep by remember { mutableIntStateOf(10) }
+    var flashBtn by remember { mutableStateOf(false) }          // last skip came from a button, not a double tap
+    var accum by remember { mutableIntStateOf(0) }              // seconds skipped so far while tapping on
+    var lastSeekAt by remember { mutableLongStateOf(0L) }
+
+    /** One skip. Skips in the same direction within a moment add up: 10, 20, 30 ... */
+    fun doSeek(forward: Boolean, step: Int, fromButton: Boolean) {
+        val now = System.currentTimeMillis()
+        val side = if (forward) 1 else -1
+        accum = if (flashSide == side && now - lastSeekAt < 900) accum + step else step
+        lastSeekAt = now
+        flashStep = step
+        flashBtn = fromButton
+        Playback.seekBy(side * step * 1000L)
+        flashSide = side
+        flashKey++
+        touch++
+    }
     var drag by remember { mutableStateOf<Float?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
@@ -332,8 +352,9 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     }
     LaunchedEffect(flashKey) {
         if (flashKey > 0) {
-            delay(550)
+            delay(800)
             flashSide = 0
+            accum = 0
         }
     }
 
@@ -349,18 +370,16 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     onLongPress = {
                         if (Playback.holdBoost(true)) controls = false   // hold: 2x like YouTube
                     },
-                    onTap = { controls = !controls; touch++ },
-                    onDoubleTap = { o ->
-                        if (o.x < size.width / 2f) {
-                            Playback.seekBy(-10_000)
-                            flashSide = -1
+                    onTap = { o ->
+                        // while skipping, more single taps keep skipping (like YouTube)
+                        if (flashSide != 0 && !flashBtn && System.currentTimeMillis() - lastSeekAt < 800) {
+                            doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false)
                         } else {
-                            Playback.seekBy(10_000)
-                            flashSide = 1
+                            controls = !controls
+                            touch++
                         }
-                        flashKey++
-                        touch++
                     },
+                    onDoubleTap = { o -> doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false) },
                 )
             },
     ) {
@@ -391,7 +410,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
         }
 
         // double-tap feedback on the side that was tapped
-        if (flashSide != 0) {
+        if (flashSide != 0 && !flashBtn) {
             Box(
                 Modifier
                     .align(if (flashSide < 0) Alignment.CenterStart else Alignment.CenterEnd)
@@ -400,8 +419,8 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    SeekIcon(flashSide > 0, 38.dp)
-                    Text("10 seconds", color = Color.White, fontSize = 10.sp)
+                    SeekIcon(flashSide > 0, 38.dp, label = secLabel(flashStep))
+                    Text("$accum seconds", color = Color.White, fontSize = 10.sp)
                 }
             }
         }
@@ -468,7 +487,9 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    RoundTap(52.dp, Color.Transparent, { Playback.seekBy(-10_000); touch++ }) { SeekIcon(false, 40.dp) }
+                    RoundTap(52.dp, Color.Transparent, { doSeek(false, Prefs.buttonSeek, true) }) {
+                        SeekIcon(false, 40.dp, label = secLabel(Prefs.buttonSeek))
+                    }
                     RoundTap(72.dp, Color(0x66000000), { if (!Playback.loading) { Playback.togglePlay(); touch++ } }) {
                         if (Playback.loading || Playback.buffering) {
                             CircularProgressIndicator(Modifier.size(38.dp), color = Color.White, strokeWidth = 3.dp)
@@ -478,7 +499,9 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                             }
                         }
                     }
-                    RoundTap(52.dp, Color.Transparent, { Playback.seekBy(10_000); touch++ }) { SeekIcon(true, 40.dp) }
+                    RoundTap(52.dp, Color.Transparent, { doSeek(true, Prefs.buttonSeek, true) }) {
+                        SeekIcon(true, 40.dp, label = secLabel(Prefs.buttonSeek))
+                    }
                 }
 
                 // bottom: time + fullscreen, then the seek bar along the edge
@@ -512,6 +535,17 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     )
                 }
             }
+        }
+
+        // running total while the back / forward buttons are tapped again and again
+        if (flashSide != 0 && flashBtn && !Playback.inPip) {
+            Text(
+                (if (flashSide < 0) "−" else "+") + "$accum s", color = Color.White, fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.align(Alignment.Center).offset(y = (-84).dp)
+                    .clip(RoundedCornerShape(50)).background(Color(0x99000000))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            )
         }
 
         // something went wrong: say it and offer a retry

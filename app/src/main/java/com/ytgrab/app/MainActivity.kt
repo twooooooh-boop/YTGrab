@@ -35,9 +35,9 @@ class MainActivity : ComponentActivity() {
     private val pipReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.getIntExtra(PipControls.EXTRA, -1)) {
-                0 -> Playback.seekBy(-10_000)
+                0 -> Playback.seekBy(-Prefs.buttonSeek * 1000L)
                 1 -> Playback.togglePlay()
-                2 -> Playback.seekBy(10_000)
+                2 -> Playback.seekBy(Prefs.buttonSeek * 1000L)
             }
         }
     }

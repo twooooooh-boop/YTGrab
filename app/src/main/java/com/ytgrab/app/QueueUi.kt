@@ -3,6 +3,7 @@
 package com.ytgrab.app
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,6 +60,16 @@ private fun statusOf(t: DownloadTask): String = when (t.state) {
     TaskState.CANCELLED -> "Cancelled"
 }
 
+/** Same player for everything: a saved file plays from the phone, anything else streams. */
+private fun openInPlayer(ctx: android.content.Context, t: DownloadTask) {
+    val audio = t.options.mode == Mode.AUDIO
+    if (t.state == TaskState.DONE && t.fileUri.isNotBlank()) {
+        Playback.openLocal(ctx, t.item.title, t.item.thumb, t.fileUri, audio)
+    } else {
+        Playback.open(ctx, t.item, if (audio) Mode.AUDIO else Mode.VIDEO)
+    }
+}
+
 @Composable
 fun QueueScreen(tasks: List<DownloadTask>) {
     val ctx = LocalContext.current
@@ -90,7 +101,7 @@ fun QueueScreen(tasks: List<DownloadTask>) {
         ) {
             items(tasks.reversed(), key = { it.id }) { t ->
                 Card(
-                    Modifier.fillMaxWidth(),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable { openInPlayer(ctx, t) },
                     shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {

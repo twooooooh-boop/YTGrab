@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
@@ -130,6 +132,30 @@ private fun <T> SegmentRow(
                 ) { Text(label(o)) }
             }
         }
+    }
+}
+
+/** A number box for seconds (1 to 3600). Only valid values are saved. */
+@Composable
+private fun SecondsRow(title: String, subtitle: String, value: Int, onChange: (Int) -> Unit) {
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    val bad = text.toIntOrNull()?.let { it !in 1..3600 } ?: true
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        TitleBlock(title, subtitle)
+        OutlinedTextField(
+            value = text,
+            onValueChange = { t ->
+                text = t.filter { it.isDigit() }.take(4)
+                val v = text.toIntOrNull()
+                if (v != null && v in 1..3600) onChange(v)
+            },
+            singleLine = true,
+            isError = bad,
+            suffix = { Text("seconds") },
+            supportingText = { if (bad) Text("Enter a number from 1 to 3600") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -258,6 +284,14 @@ fun SettingsScreen() {
             SwitchRow("Start playing right away", "Turn off to open the player paused", Prefs.autoPlay) {
                 Prefs.autoPlay = it; Prefs.save()
             }
+            SecondsRow(
+                "Double-tap skip", "How far a double tap on the left or right side jumps. Keep tapping to add up.",
+                Prefs.doubleTapSeek,
+            ) { Prefs.doubleTapSeek = it; Prefs.save() }
+            SecondsRow(
+                "Back / forward buttons", "How far the two skip buttons jump (also on the picture-in-picture window)",
+                Prefs.buttonSeek,
+            ) { Prefs.buttonSeek = it; Prefs.save() }
         } }
 
         item { Section("Download defaults") {

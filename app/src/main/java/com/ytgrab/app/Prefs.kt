@@ -48,6 +48,8 @@ object Prefs {
     var autoCorrect by mutableStateOf(true)
     var playHeight by mutableIntStateOf(720)       // quality the player starts at
     var autoPlay by mutableStateOf(true)
+    var doubleTapSeek by mutableIntStateOf(10)     // seconds skipped by a double tap (1-3600)
+    var buttonSeek by mutableIntStateOf(10)        // seconds skipped by the back / forward buttons (1-3600)
     var history by mutableStateOf<List<String>>(emptyList())
 
     fun load(c: Context) {
@@ -91,6 +93,8 @@ object Prefs {
         put("autoCorrect", autoCorrect)
         put("playHeight", playHeight)
         put("autoPlay", autoPlay)
+        put("doubleTapSeek", doubleTapSeek)
+        put("buttonSeek", buttonSeek)
         put("history", JSONArray(history))
     }
 
@@ -128,6 +132,8 @@ object Prefs {
         autoCorrect = o.optBoolean("autoCorrect", autoCorrect)
         playHeight = o.optInt("playHeight", playHeight).takeIf { it in listOf(144, 240, 360, 480, 720, 1080, 1440, 2160) } ?: playHeight
         autoPlay = o.optBoolean("autoPlay", autoPlay)
+        doubleTapSeek = o.optInt("doubleTapSeek", doubleTapSeek).takeIf { it in 1..3600 } ?: doubleTapSeek
+        buttonSeek = o.optInt("buttonSeek", buttonSeek).takeIf { it in 1..3600 } ?: buttonSeek
         o.optJSONArray("history")?.let { a ->
             history = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(15)
         }
@@ -142,6 +148,7 @@ object Prefs {
         folder = "YTGrab"; nameTemplate = "title"
         closeAfterAdd = true; openQueueAfterAdd = false; saveHistory = true
         searchRegion = "auto"; autoCorrect = true; playHeight = 720; autoPlay = true
+        doubleTapSeek = 10; buttonSeek = 10
         history = emptyList()
         save()
     }

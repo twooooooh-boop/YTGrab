@@ -25,14 +25,14 @@ object PipControls {
     }
 
     fun actions(ctx: Context): List<RemoteAction> = listOf(
-        RemoteAction(seekIcon(false), "Back 10 seconds", "Back 10 seconds", pending(ctx, 0)),
+        RemoteAction(seekIcon(false, secLabel(Prefs.buttonSeek)), "Back ${Prefs.buttonSeek} seconds", "Back ${Prefs.buttonSeek} seconds", pending(ctx, 0)),
         RemoteAction(
             playIcon(!Playback.isPlaying),
             if (Playback.isPlaying) "Pause" else "Play",
             if (Playback.isPlaying) "Pause" else "Play",
             pending(ctx, 1),
         ),
-        RemoteAction(seekIcon(true), "Forward 10 seconds", "Forward 10 seconds", pending(ctx, 2)),
+        RemoteAction(seekIcon(true, secLabel(Prefs.buttonSeek)), "Forward ${Prefs.buttonSeek} seconds", "Forward ${Prefs.buttonSeek} seconds", pending(ctx, 2)),
     )
 
     private const val S = 96
@@ -59,7 +59,7 @@ object PipControls {
     }
 
     /** Same look as the player's own 10-second arrows. */
-    private fun seekIcon(forward: Boolean): Icon {
+    private fun seekIcon(forward: Boolean, label: String): Icon {
         val bmp = Bitmap.createBitmap(S, S, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val s = S.toFloat()
@@ -88,8 +88,12 @@ object PipControls {
             close()
         }
         c.drawPath(tri, fill())
-        val text = fill().apply { textSize = s * 0.28f; isFakeBoldText = true; textAlign = Paint.Align.CENTER }
-        c.drawText("10", cx, cy - (text.ascent() + text.descent()) / 2f, text)
+        val text = fill().apply {
+            textSize = s * (if (label.length >= 3) 0.22f else 0.28f)
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+        c.drawText(label, cx, cy - (text.ascent() + text.descent()) / 2f, text)
         return Icon.createWithBitmap(bmp)
     }
 }

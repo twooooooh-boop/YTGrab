@@ -48,6 +48,13 @@ fun fmtDur(s: Long): String = when {
 
 data class QOpt(val key: String, val title: String, val sub: String)
 
+/** Short text for the skip buttons: 10, 90, 2m, 1h ... */
+fun secLabel(s: Int): String = when {
+    s >= 3600 -> "${s / 3600}h"
+    s >= 100 && s % 60 == 0 -> "${s / 60}m"
+    else -> s.toString()
+}
+
 fun fmtEta(s: Long): String = if (s >= 60) "${s / 60}m ${s % 60}s" else "${s}s"
 
 fun fmtSize(b: Long): String = when {
