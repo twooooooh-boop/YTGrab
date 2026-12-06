@@ -289,12 +289,17 @@ private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDon
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val h = if (dragging) 5.dp.toPx() else 3.dp.toPx()
+            val h = if (dragging) 6.dp.toPx() else 4.dp.toPx()
             val y = this.size.height / 2f
             val w = this.size.width
             val top = y - h / 2f
-            drawRoundRect(Color(0x55FFFFFF), Offset(0f, top), Size(w, h), CornerRadius(h / 2f))
-            drawRoundRect(Color(0x88FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
+            val pad = 1.dp.toPx()
+            // soft dark backing so the white stays readable on bright pictures
+            drawRoundRect(Color(0x66000000), Offset(-pad, top - pad), Size(w + 2 * pad, h + 2 * pad), CornerRadius(h / 2f + pad))
+            // not loaded yet: dim
+            drawRoundRect(Color(0x40FFFFFF), Offset(0f, top), Size(w, h), CornerRadius(h / 2f))
+            // already loaded (buffered): bright white
+            drawRoundRect(Color(0xF2FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawRoundRect(accent, Offset(0f, top), Size(w * frac.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawCircle(accent, if (dragging) 8.dp.toPx() else 6.dp.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
         }

@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "3.6"
+const val APP_VERSION = "3.7"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
