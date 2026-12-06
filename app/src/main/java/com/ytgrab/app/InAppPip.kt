@@ -6,7 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +49,23 @@ import kotlinx.coroutines.delay
 object PipWindow {
     var x by mutableFloatStateOf(-1f)     // -1 = not placed yet
     var y by mutableFloatStateOf(-1f)
+    var scale by mutableFloatStateOf(1f)  // pinch to resize, double-tap to switch small / large
+}
+
+/**
+ * Resizes the window around its centre (and moves it by the finger's pan) without leaving the screen.
+ * cur: 0 w, 1 h (px now), 2 min scale, 3 max scale, 4 screen w, 5 screen h, 6 x, 7 y, 8 w and 9 h at scale 1
+ */
+private fun resizeWindow(cur: FloatArray, newScale: Float, panX: Float, panY: Float) {
+    val s = newScale.coerceIn(cur[2], cur[3])
+    val nw = cur[8] * s
+    val nh = cur[9] * s
+    val nx = (cur[6] + panX - (nw - cur[0]) / 2f).coerceIn(0f, (cur[4] - nw).coerceAtLeast(0f))
+    val ny = (cur[7] + panY - (nh - cur[1]) / 2f).coerceIn(0f, (cur[5] - nh).coerceAtLeast(0f))
+    PipWindow.scale = s
+    PipWindow.x = nx
+    PipWindow.y = ny
+    cur[0] = nw; cur[1] = nh; cur[6] = nx; cur[7] = ny
 }
 
 /**
@@ -63,10 +80,9 @@ fun InAppPip() {
     val density = LocalDensity.current
     val aspect = if (Playback.videoW > 0 && Playback.videoH > 0)
         (Playback.videoW.toFloat() / Playback.videoH).coerceIn(0.5f, 2f) else 16f / 9f
-    val wDp = if (aspect >= 1f) 240.dp else 150.dp
-    val hDp = wDp / aspect
+    val baseDp = if (aspect >= 1f) 240f else 150f
     val busy = Playback.loading || Playback.buffering
-    val limit = remember { floatArrayOf(0f, 0f) }     // furthest right / down the window may go
+    val cur = remember { FloatArray(10) }              // see resizeWindow
 
     LaunchedEffect(controls, touch, Playback.isPlaying) {
         if (controls && Playback.isPlaying) {
@@ -78,14 +94,20 @@ fun InAppPip() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val maxW = with(density) { maxWidth.toPx() }
         val maxH = with(density) { maxHeight.toPx() }
+        // smallest: still fits the buttons. largest: nearly the screen width, at most 60% of its height
+        val minScale = minOf(1f, 170f / baseDp)
+        val maxScale = maxOf(minScale, minOf((maxWidth.value - 16f) / baseDp, maxHeight.value * 0.6f * aspect / baseDp))
+        val sc = PipWindow.scale.coerceIn(minScale, maxScale)
+        val wDp = (baseDp * sc).dp
+        val hDp = wDp / aspect
         val w = with(density) { wDp.toPx() }
         val h = with(density) { hDp.toPx() }
-        limit[0] = (maxW - w).coerceAtLeast(0f)
-        limit[1] = (maxH - h).coerceAtLeast(0f)
         val startX = maxW - w - with(density) { 12.dp.toPx() }
         val startY = maxH - h - with(density) { 150.dp.toPx() }
-        val x = (if (PipWindow.x < 0f) startX else PipWindow.x).coerceIn(0f, limit[0])
-        val y = (if (PipWindow.y < 0f) startY else PipWindow.y).coerceIn(0f, limit[1])
+        val x = (if (PipWindow.x < 0f) startX else PipWindow.x).coerceIn(0f, (maxW - w).coerceAtLeast(0f))
+        val y = (if (PipWindow.y < 0f) startY else PipWindow.y).coerceIn(0f, (maxH - h).coerceAtLeast(0f))
+        cur[0] = w; cur[1] = h; cur[2] = minScale; cur[3] = maxScale; cur[4] = maxW; cur[5] = maxH
+        cur[6] = x; cur[7] = y; cur[8] = w / sc; cur[9] = h / sc
 
         Box(
             Modifier
@@ -95,15 +117,19 @@ fun InAppPip() {
                 .clip(RoundedCornerShape(12.dp))
                 .background(Color.Black)
                 .pointerInput(Unit) {
-                    detectTapGestures(onTap = { controls = !controls; touch++ })
+                    detectTapGestures(
+                        onTap = { controls = !controls; touch++ },
+                        // like Android's own window: double-tap switches between normal and large
+                        onDoubleTap = {
+                            val big = cur[0] >= cur[8] * cur[3] - 2f
+                            resizeWindow(cur, if (big) 1f else cur[3], 0f, 0f)
+                        },
+                    )
                 }
                 .pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        val bx = if (PipWindow.x < 0f) x else PipWindow.x
-                        val by = if (PipWindow.y < 0f) y else PipWindow.y
-                        PipWindow.x = (bx + drag.x).coerceIn(0f, limit[0])
-                        PipWindow.y = (by + drag.y).coerceIn(0f, limit[1])
+                    // one finger drags, two fingers pinch to resize
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        resizeWindow(cur, cur[0] / cur[8] * zoom, pan.x, pan.y)
                     }
                 },
         ) {
