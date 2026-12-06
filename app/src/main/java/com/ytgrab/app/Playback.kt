@@ -66,9 +66,9 @@ object Playback {
     /** Auto picture-in-picture only for a playing video whose full player is open. */
     var wantsPlay by mutableStateOf(false)      // true unless the video is paused or finished
 
-    /** Auto picture-in-picture for a video that is not paused (playing or still loading), full player open. */
+    /** Auto picture-in-picture for a video that is not paused (playing or still loading), in the full player or our small window. */
     val canPip: Boolean
-        get() = current != null && expanded && mode == Mode.VIDEO && error == null &&
+        get() = current != null && mode == Mode.VIDEO && error == null &&
             (isPlaying || buffering || loading || wantsPlay)
 
     /** True for upright videos (phone-shaped), so fullscreen can stay portrait. */

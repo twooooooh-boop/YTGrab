@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "3.8"
+const val APP_VERSION = "3.9"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
@@ -139,8 +139,10 @@ fun AppRoot() {
             }
         }
     }
-    if (Playback.current != null && !Playback.expanded && Playback.mode == Mode.VIDEO) InAppPip()
-    if (playerOpen) FullPlayer()
+    PipAutoEffect()
+    if (Playback.current != null && !Playback.expanded && Playback.mode == Mode.VIDEO && !Playback.inPip) InAppPip()
+    // in Android's picture-in-picture only the video is shown, even if it was our small window before
+    if (playerOpen || (Playback.inPip && Playback.current != null)) FullPlayer()
     }
 }
 

@@ -693,19 +693,27 @@ private fun PlayerInfo(item: PlayItem) {
 }
 
 /** The full player: picture on top, details below. Fullscreen shows only the picture. */
+/**
+ * Keeps Android's own picture-in-picture ready whenever a video is playing or loading,
+ * whether the full player or our small in-app window is showing.
+ */
+@Composable
+fun PipAutoEffect() {
+    val host = LocalContext.current as? MainActivity
+    val ok = Playback.canPip
+    DisposableEffect(ok, Playback.videoW, Playback.videoH) {
+        host?.setAutoPip(ok)
+        onDispose { host?.setAutoPip(false) }
+    }
+    LaunchedEffect(Playback.isPlaying, Playback.inPip, Playback.videoW, Playback.videoH, Playback.loading, Playback.buffering) {
+        host?.refreshPip()
+    }
+}
+
 @Composable
 fun FullPlayer() {
     val item = Playback.current ?: return
     FullscreenEffect(Playback.fullscreen, Playback.portrait)
-    val pipHost = LocalContext.current as? MainActivity
-    val pipOk = Playback.canPip
-    DisposableEffect(pipOk, Playback.videoW, Playback.videoH) {
-        pipHost?.setAutoPip(pipOk)
-        onDispose { pipHost?.setAutoPip(false) }
-    }
-    LaunchedEffect(Playback.isPlaying, Playback.inPip, Playback.videoW, Playback.videoH, Playback.loading, Playback.buffering) {
-        pipHost?.refreshPip()
-    }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         if (Playback.fullscreen || Playback.inPip) {
             VideoArea(item, Modifier.fillMaxSize())
