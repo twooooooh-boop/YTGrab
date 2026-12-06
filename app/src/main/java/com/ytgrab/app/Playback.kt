@@ -170,22 +170,22 @@ object Playback {
     // ---------------------------------------------------------------- opening
 
     /** [startMode] / [startHeight] carry what was chosen on the result card (null / 0 = use the defaults). */
-    fun open(ctx: Context, item: SearchItem, startMode: Mode? = null, startHeight: Int = 0) {
+    fun open(ctx: Context, item: SearchItem, startMode: Mode? = null, startHeight: Int = 0, resumeMs: Long = 0L) {
         start(
             ctx, PlayItem(item.title, item.channel, item.thumb, item.url, null, item.durationSec),
-            startMode ?: Prefs.mode, startHeight,
+            startMode ?: Prefs.mode, startHeight, resumeMs,
         )
     }
 
-    fun openLocal(ctx: Context, title: String, thumb: String, uri: String, audio: Boolean) {
-        start(ctx, PlayItem(title, "", thumb, null, uri, 0L), if (audio) Mode.AUDIO else Mode.VIDEO, 0)
+    fun openLocal(ctx: Context, title: String, thumb: String, uri: String, audio: Boolean, resumeMs: Long = 0L) {
+        start(ctx, PlayItem(title, "", thumb, null, uri, 0L), if (audio) Mode.AUDIO else Mode.VIDEO, 0, resumeMs)
     }
 
-    private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int) {
+    private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int, resumeMs: Long = 0L) {
         WatchHistory.flush()
         job?.cancel()
         current = item
-        WatchHistory.record(item, startMode == Mode.AUDIO)
+        WatchHistory.record(item, startMode == Mode.AUDIO, resumeMs)
         expanded = true
         fullscreen = false
         mode = startMode
@@ -197,18 +197,18 @@ object Playback {
         holding = false
         error = null
         opts = null
-        positionMs = 0L
+        positionMs = resumeMs
         durationMs = item.durationSec * 1000
         val p = exo(ctx)
         p.stop()
         p.clearMediaItems()
         p.setPlaybackParameters(PlaybackParameters(1f))
         if (item.localUri != null) {
-            p.setMediaItem(MediaItem.fromUri(item.localUri))
+            p.setMediaItem(MediaItem.fromUri(item.localUri), resumeMs)
             p.prepare()
             p.playWhenReady = true
         } else {
-            load(ctx, item, 0L)
+            load(ctx, item, resumeMs)
         }
     }
 

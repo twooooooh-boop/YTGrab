@@ -74,12 +74,14 @@ object WatchHistory {
     }
 
     /** A video or song was opened: put it on top (watching it again moves it up, never duplicates it). */
-    fun record(item: PlayItem, audio: Boolean) {
+    fun record(item: PlayItem, audio: Boolean, resumeMs: Long = 0L) {
         val key = item.pageUrl ?: item.localUri ?: return
         currentKey = key
+        val old = items.firstOrNull { it.key == key }
         val e = Entry(
             key, item.title, item.channel, item.thumb, item.pageUrl, item.localUri,
-            item.durationSec, audio, System.currentTimeMillis(), 0L, item.durationSec * 1000, false,
+            item.durationSec, audio, System.currentTimeMillis(), resumeMs,
+            if (item.durationSec > 0) item.durationSec * 1000 else (old?.durMs ?: 0L), false,
         )
         items = (listOf(e) + items.filterNot { it.key == key }).take(300)
         lastSave = System.currentTimeMillis()

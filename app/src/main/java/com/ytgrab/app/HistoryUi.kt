@@ -119,11 +119,13 @@ fun WatchHistoryScreen() {
             items(list, key = { it.key }) { e ->
                 Card(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable {
+                        // unfinished: carry on where it stopped. finished (or barely started): from the start
+                        val resume = if (e.done || e.posMs < 3000L || (e.durMs > 0 && e.posMs >= e.durMs - 5000L)) 0L else e.posMs
                         if (e.pageUrl != null) {
                             val s = SearchItem(e.pageUrl, e.title, e.channel, e.durationSec, e.pageUrl, e.thumb)
-                            Playback.open(ctx, s, if (e.audio) Mode.AUDIO else Mode.VIDEO)
+                            Playback.open(ctx, s, if (e.audio) Mode.AUDIO else Mode.VIDEO, resumeMs = resume)
                         } else if (e.localUri != null) {
-                            Playback.openLocal(ctx, e.title, e.thumb, e.localUri, e.audio)
+                            Playback.openLocal(ctx, e.title, e.thumb, e.localUri, e.audio, resume)
                         }
                     },
                     shape = RoundedCornerShape(22.dp),
