@@ -309,7 +309,7 @@ fun SearchScreen() {
             else -> {
                 val clipText = LocalClipboardManager.current.getText()?.text
                 val clipLink = clipText?.let {
-                    Regex("https?://(www\\.|m\\.|music\\.)?(youtube\\.com|youtu\\.be)/\\S+").find(it)?.value
+                    Links.extract(it)
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (clipLink != null && SearchState.query.isBlank()) {

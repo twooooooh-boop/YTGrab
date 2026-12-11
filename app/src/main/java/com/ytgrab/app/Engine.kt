@@ -100,25 +100,45 @@ object Engine {
         return SearchInfo.getInfo(svc, handler) to handler
     }
 
+    /** YouTube sometimes fails once and works a moment later, so a link gets 3 tries (not for removed/private videos). */
+    private fun <T> retry(times: Int = 3, block: () -> T): T {
+        var last: Throwable? = null
+        for (i in 1..times) {
+            try {
+                return block()
+            } catch (e: java.util.concurrent.CancellationException) {
+                throw e
+            } catch (e: org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+                if (i < times) Thread.sleep(700L * i)
+            }
+        }
+        throw last ?: IllegalStateException("Could not load the link")
+    }
+
     private fun videosOf(info: SearchInfo): List<StreamInfoItem> = info.relatedItems.filterIsInstance<StreamInfoItem>()
 
     suspend fun search(query: String): SearchPage = withContext(Dispatchers.IO) {
         if (!ready.value) throw IllegalStateException(status.value)
         val q = query.trim().replace(Regex("\\s+"), " ")
         val svc = ServiceList.YouTube
-        if (q.startsWith("http://") || q.startsWith("https://")) {
-            when (svc.getLinkTypeByUrl(q)) {
+        val link = Links.extract(q)
+        if (link != null) {
+            val type = runCatching { svc.getLinkTypeByUrl(link) }.getOrDefault(StreamingService.LinkType.NONE)
+            when (type) {
                 StreamingService.LinkType.STREAM -> {
-                    val info = StreamInfo.getInfo(q)
+                    val info = retry { StreamInfo.getInfo(link) }
                     StreamCache.put(info.url, info)
-                    StreamCache.put(q, info)
+                    StreamCache.put(link, info)
                     SearchPage(listOf(info.toItem()))
                 }
                 StreamingService.LinkType.PLAYLIST -> {
-                    val pl = PlaylistInfo.getInfo(svc, q)
+                    val pl = retry { PlaylistInfo.getInfo(svc, link) }
                     SearchPage(pl.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toItem() })
                 }
-                else -> throw IllegalStateException("Paste a video or playlist link")
+                else -> throw IllegalStateException("Paste a video or playlist link (channel links are not supported)")
             }
         } else {
             // 1. the same search youtube.com does (all result types, we keep the videos)
@@ -168,7 +188,7 @@ object Engine {
 
     suspend fun streamInfo(url: String): StreamInfo = withContext(Dispatchers.IO) {
         if (!ready.value) throw IllegalStateException(status.value)
-        StreamCache.get(url) ?: StreamInfo.getInfo(url).also { StreamCache.put(url, it) }
+        StreamCache.get(url) ?: retry { StreamInfo.getInfo(url) }.also { StreamCache.put(url, it) }
     }
 
     // ---------- download ----------

@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> it.dataString
             else -> null
         } ?: return
-        val url = Regex("https?://\\S+").find(text)?.value ?: return
+        val url = Links.extract(text) ?: return
         Nav.tab = 0
         SearchState.openLink(url)
     }

@@ -35,7 +35,7 @@ object SearchState {
         query = q
         suggestJob?.cancel()
         val t = q.trim()
-        if (t.isEmpty() || t.startsWith("http")) {
+        if (t.isEmpty() || Links.extract(t) != null || t.startsWith("http")) {
             suggestions = emptyList()
             return
         }
@@ -48,7 +48,7 @@ object SearchState {
 
     /** A link that came from outside the app: wait for the engine, then open it. */
     fun openLink(url: String) {
-        query = url
+        query = Links.extract(url) ?: url
         suggestions = emptyList()
         scope.launch {
             withTimeoutOrNull(25_000) { Engine.ready.first { it } }
@@ -78,7 +78,7 @@ object SearchState {
             try {
                 val page = Engine.search(q)
                 results = page.items
-                if (page.items.size == 1 && q.startsWith("http")) UiState.expandedUrl = page.items[0].url
+                if (page.items.size == 1 && Links.extract(q) != null) UiState.expandedUrl = page.items[0].url
                 corrected = page.corrected
                 didYouMean = page.didYouMean
                 moreToken = page.more
