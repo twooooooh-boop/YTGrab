@@ -457,7 +457,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                         Icon(Icons.Default.KeyboardArrowDown, "Minimize", Modifier.size(32.dp), tint = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
-                    Pill(if (Playback.loop) "🔁 On" else "🔁") { Playback.setLoop(!Playback.loop); touch++ }
+                    Pill(if (Playback.loop) "🔁 On" else "🔁") { Playback.changeLoop(!Playback.loop); touch++ }
                     Box {
                         Pill(if (Playback.sleepEndsAt > 0L) "😴 ${fmtLeft(Playback.sleepLeftMs)}" else "😴") { sleepOpen = true; touch++ }
                         SleepMenu(sleepOpen) { sleepOpen = false }

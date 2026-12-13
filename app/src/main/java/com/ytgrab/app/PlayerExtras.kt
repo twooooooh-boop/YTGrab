@@ -57,9 +57,9 @@ fun LoopSleepRow() {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         val loopText = if (Playback.loop) "🔁  Loop: On" else "🔁  Loop: Off"
         if (Playback.loop) {
-            Button(onClick = { Playback.setLoop(false) }, modifier = Modifier.weight(1f).height(44.dp)) { Text(loopText, maxLines = 1) }
+            Button(onClick = { Playback.changeLoop(false) }, modifier = Modifier.weight(1f).height(44.dp)) { Text(loopText, maxLines = 1) }
         } else {
-            OutlinedButton(onClick = { Playback.setLoop(true) }, modifier = Modifier.weight(1f).height(44.dp)) { Text(loopText, maxLines = 1) }
+            OutlinedButton(onClick = { Playback.changeLoop(true) }, modifier = Modifier.weight(1f).height(44.dp)) { Text(loopText, maxLines = 1) }
         }
         Box(Modifier.weight(1f)) {
             val timerOn = Playback.sleepEndsAt > 0L

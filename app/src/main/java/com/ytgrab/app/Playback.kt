@@ -217,7 +217,7 @@ object Playback {
         p.stop()
         p.clearMediaItems()
         p.setPlaybackParameters(PlaybackParameters(1f))
-        setLoop(Prefs.loopDefault)
+        changeLoop(Prefs.loopDefault)
         if (sleepEndsAt == 0L && Prefs.sleepDefaultMin > 0) setSleep(Prefs.sleepDefaultMin)
         if (item.localUri != null) {
             p.setMediaItem(MediaItem.fromUri(item.localUri), resumeMs)
@@ -282,7 +282,7 @@ object Playback {
     }
 
     /** Repeat the current video / song forever (on) or play it once (off). */
-    fun setLoop(on: Boolean) {
+    fun changeLoop(on: Boolean) {
         loop = on
         player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
@@ -392,7 +392,7 @@ object Playback {
         error = null
         opts = null
         setSleep(0)
-        setLoop(false)
+        changeLoop(false)
         PlaybackService.sync(null)
     }
 }
