@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = (project.findProperty("vc") as String?)?.toIntOrNull() ?: 3
-        versionName = "3.10.1"
+        versionName = "3.10.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

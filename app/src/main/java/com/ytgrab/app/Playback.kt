@@ -9,6 +9,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.net.Uri
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
@@ -82,6 +84,12 @@ object Playback {
     fun exo(ctx: Context): ExoPlayer {
         player?.let { return it }
         val p = ExoPlayer.Builder(ctx.applicationContext).build()
+        // proper media behaviour: audio focus, pause when headphones are pulled, keep playing with the screen off
+        p.setAudioAttributes(
+            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true,
+        )
+        p.setHandleAudioBecomingNoisy(true)
+        p.setWakeMode(C.WAKE_MODE_NETWORK)
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -210,6 +218,7 @@ object Playback {
         } else {
             load(ctx, item, resumeMs)
         }
+        PlaybackService.sync(ctx)
     }
 
     private fun load(ctx: Context, item: PlayItem, resumeMs: Long) {
@@ -252,6 +261,12 @@ object Playback {
             if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
             p.play()
         }
+    }
+
+    fun play() {
+        val p = player ?: return
+        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0)
+        p.play()
     }
 
     fun pause() {
@@ -303,6 +318,7 @@ object Playback {
         if (mode == m) return
         val item = current ?: return
         mode = m
+        PlaybackService.sync(ctx)
         if (item.pageUrl != null) {
             val pos = player?.currentPosition ?: 0L
             load(ctx, item, pos)
@@ -341,5 +357,6 @@ object Playback {
         loading = false
         error = null
         opts = null
+        PlaybackService.sync(null)
     }
 }

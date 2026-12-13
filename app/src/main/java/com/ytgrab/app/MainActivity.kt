@@ -104,7 +104,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         WatchHistory.flush()
-        Playback.pause()
+        // audio keeps playing in the background (with its notification); video still pauses
+        if (!(Playback.mode == Mode.AUDIO && Playback.current != null)) Playback.pause()
     }
 
     /** A link shared from YouTube (Share -> YTGrab) or opened with "Open with". */
