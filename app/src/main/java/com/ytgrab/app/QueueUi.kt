@@ -22,6 +22,8 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +32,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +55,7 @@ private fun optLabel(o: DownloadOptions): String =
 
 private fun statusOf(t: DownloadTask): String = when (t.state) {
     TaskState.QUEUED -> "Queued"
+    TaskState.PAUSED -> "⏸  Paused" + if (t.progress > 0f) " · ${(t.progress * 100).toInt()}%" else ""
     TaskState.RUNNING ->
         if (t.message.isNotEmpty()) t.message
         else {
@@ -58,6 +65,10 @@ private fun statusOf(t: DownloadTask): String = when (t.state) {
     TaskState.DONE -> "✓  " + t.message
     TaskState.FAILED -> "Failed: ${t.message}"
     TaskState.CANCELLED -> "Cancelled"
+}
+
+private fun toastCancelled(ctx: android.content.Context, n: Int) {
+    Toast.makeText(ctx, if (n == 0) "Nothing to cancel" else "Cancelled $n ${if (n == 1) "download" else "downloads"}", Toast.LENGTH_SHORT).show()
 }
 
 /** Same player for everything: a saved file plays from the phone, anything else streams. */
@@ -75,15 +86,37 @@ fun QueueScreen(tasks: List<DownloadTask>) {
     val ctx = LocalContext.current
     val clip = LocalClipboardManager.current
     val active = tasks.count { it.state == TaskState.QUEUED || it.state == TaskState.RUNNING }
+    val paused = tasks.count { it.state == TaskState.PAUSED }
     val done = tasks.count { it.state == TaskState.DONE }
+    var confirmCancelAll by remember { mutableStateOf(false) }
+
+    if (confirmCancelAll) {
+        val n = active + paused
+        ConfirmDialog(
+            title = "Cancel all downloads?",
+            text = "This stops $n ${if (n == 1) "download" else "downloads"} that are waiting, running or paused. Finished files stay on your phone. You can retry any of them later.",
+            confirmLabel = "Cancel all",
+            dismissLabel = "Keep",
+            onConfirm = { toastCancelled(ctx, DownloadCenter.cancelAll()) },
+            onDismiss = { confirmCancelAll = false },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             "Downloads",
-            if (tasks.isEmpty()) "Nothing yet" else "$active active · $done finished",
+            if (tasks.isEmpty()) "Nothing yet"
+            else "$active active" + (if (paused > 0) " · $paused paused" else "") + " · $done finished",
         ) {
-            if (tasks.any { it.state != TaskState.QUEUED && it.state != TaskState.RUNNING }) {
+            if (active + paused > 0) {
+                TextButton(onClick = { confirmCancelAll = true }) {
+                    Text("Cancel all", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (tasks.any { !DownloadCenter.isActive(it) }) {
                 ClearMenu(
+                    what = "downloads",
+                    note = "Files already saved on your phone are not deleted.",
                     onAll = { toastCleared(ctx, DownloadCenter.clear("all"), "all", "download") },
                     onFinished = { toastCleared(ctx, DownloadCenter.clear("finished"), "finished", "download") },
                     onUnfinished = { toastCleared(ctx, DownloadCenter.clear("unfinished"), "unfinished", "download") },
@@ -131,7 +164,7 @@ fun QueueScreen(tasks: List<DownloadTask>) {
                             }
                         }
 
-                        if (t.state == TaskState.RUNNING || t.state == TaskState.QUEUED) {
+                        if (DownloadCenter.isActive(t)) {
                             LinearProgressIndicator(
                                 progress = { t.progress },
                                 modifier = Modifier.fillMaxWidth().padding(end = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp)),
@@ -157,8 +190,22 @@ fun QueueScreen(tasks: List<DownloadTask>) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             when (t.state) {
-                                TaskState.QUEUED, TaskState.RUNNING ->
-                                    OutlinedButton(onClick = { DownloadCenter.cancel(t.id) }) { Text("Cancel", maxLines = 1) }
+                                TaskState.QUEUED, TaskState.RUNNING -> {
+                                    FilledTonalButton(onClick = { DownloadCenter.pause(t.id) }, modifier = Modifier.weight(1f)) {
+                                        Text("⏸  Pause", maxLines = 1, softWrap = false)
+                                    }
+                                    OutlinedButton(onClick = { DownloadCenter.cancel(t.id) }, modifier = Modifier.weight(1f)) {
+                                        Text("Cancel", maxLines = 1, softWrap = false)
+                                    }
+                                }
+                                TaskState.PAUSED -> {
+                                    Button(onClick = { DownloadCenter.resume(ctx, t.id) }, modifier = Modifier.weight(1f)) {
+                                        Text("▶  Resume", maxLines = 1, softWrap = false)
+                                    }
+                                    OutlinedButton(onClick = { DownloadCenter.cancel(t.id) }, modifier = Modifier.weight(1f)) {
+                                        Text("Cancel", maxLines = 1, softWrap = false)
+                                    }
+                                }
                                 TaskState.FAILED, TaskState.CANCELLED -> {
                                     Button(onClick = { DownloadCenter.retry(ctx, t.id) }, modifier = Modifier.weight(1f)) {
                                         Text("Retry", maxLines = 1, softWrap = false)
@@ -186,7 +233,7 @@ fun QueueScreen(tasks: List<DownloadTask>) {
                                     ) { Text("▶  Play", maxLines = 1, softWrap = false) }
                                 }
                             }
-                            if (t.state != TaskState.QUEUED && t.state != TaskState.RUNNING) {
+                            if (!DownloadCenter.isActive(t)) {
                                 IconButton(onClick = {
                                     DownloadCenter.remove(t.id)
                                     Toast.makeText(ctx, "Removed", Toast.LENGTH_SHORT).show()

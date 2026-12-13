@@ -50,6 +50,9 @@ object Prefs {
     var autoPlay by mutableStateOf(true)
     var doubleTapSeek by mutableIntStateOf(10)     // seconds skipped by a double tap (1-3600)
     var buttonSeek by mutableIntStateOf(10)        // seconds skipped by the back / forward buttons (1-3600)
+    var loopDefault by mutableStateOf(false)       // repeat the current video / song by default
+    var sleepDefaultMin by mutableIntStateOf(0)    // 0 = off; otherwise a sleep timer starts with every play
+    var playlistTickAll by mutableStateOf(true)    // playlist videos start ticked (true) or unticked (false)
     var history by mutableStateOf<List<String>>(emptyList())
 
     fun load(c: Context) {
@@ -95,6 +98,9 @@ object Prefs {
         put("autoPlay", autoPlay)
         put("doubleTapSeek", doubleTapSeek)
         put("buttonSeek", buttonSeek)
+        put("loopDefault", loopDefault)
+        put("sleepDefaultMin", sleepDefaultMin)
+        put("playlistTickAll", playlistTickAll)
         put("history", JSONArray(history))
     }
 
@@ -134,6 +140,9 @@ object Prefs {
         autoPlay = o.optBoolean("autoPlay", autoPlay)
         doubleTapSeek = o.optInt("doubleTapSeek", doubleTapSeek).takeIf { it in 1..3600 } ?: doubleTapSeek
         buttonSeek = o.optInt("buttonSeek", buttonSeek).takeIf { it in 1..3600 } ?: buttonSeek
+        loopDefault = o.optBoolean("loopDefault", loopDefault)
+        sleepDefaultMin = o.optInt("sleepDefaultMin", sleepDefaultMin).takeIf { it in SLEEP_CHOICES } ?: sleepDefaultMin
+        playlistTickAll = o.optBoolean("playlistTickAll", playlistTickAll)
         o.optJSONArray("history")?.let { a ->
             history = (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.take(15)
         }
@@ -149,6 +158,7 @@ object Prefs {
         closeAfterAdd = true; openQueueAfterAdd = false; saveHistory = true
         searchRegion = "auto"; autoCorrect = true; playHeight = 720; autoPlay = true
         doubleTapSeek = 10; buttonSeek = 10
+        loopDefault = false; sleepDefaultMin = 0; playlistTickAll = true
         history = emptyList()
         save()
     }

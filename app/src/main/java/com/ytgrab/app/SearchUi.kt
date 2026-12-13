@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -142,12 +143,22 @@ private fun PanelCard(title: String, trailing: @Composable (() -> Unit)? = null,
 @Composable
 private fun SuggestionPanel(onPick: () -> Unit) {
     val q = SearchState.query.trim()
+    var confirmClear by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+        if (confirmClear) {
+            ConfirmDialog(
+                title = "Clear recent searches?",
+                text = "Your list of recent searches will be emptied.",
+                confirmLabel = "Clear",
+                onConfirm = { Prefs.clearHistory() },
+                onDismiss = { confirmClear = false },
+            )
+        }
         if (q.isEmpty()) {
             if (Prefs.saveHistory && Prefs.history.isNotEmpty()) {
                 PanelCard(
                     "Recent searches",
-                    trailing = { TextButton(onClick = { Prefs.clearHistory() }) { Text("Clear all") } },
+                    trailing = { TextButton(onClick = { confirmClear = true }) { Text("Clear all") } },
                 ) {
                     Prefs.history.forEachIndexed { i, h ->
                         if (i > 0) PanelDivider()
@@ -224,6 +235,7 @@ fun SearchScreen() {
     val ready by Engine.ready.collectAsStateWithLifecycle()
     val status by Engine.status.collectAsStateWithLifecycle()
     val go = { focus.clearFocus(); SearchState.search() }
+    var sheetOpen by remember { mutableStateOf(false) }   // the playlist download sheet
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("YTGrab", "Search or paste a YouTube link")
@@ -263,14 +275,16 @@ fun SearchScreen() {
             }
             results.isNotEmpty() -> {
                 LazyColumn(
+                    modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    if (SearchState.playlist != null) item { PlaylistHeader() }
                     SearchState.corrected?.let { c -> item { NoteCard("Showing results for “$c”") } }
                     SearchState.didYouMean?.let { d ->
                         item { NoteCard("Did you mean “$d”?", "Search") { SearchState.onQueryChanged(d); SearchState.search() } }
                     }
-                    if (results.size > 1) {
+                    if (results.size > 1 && SearchState.playlist == null) {
                         item {
                             FilledTonalButton(
                                 onClick = {
@@ -282,7 +296,13 @@ fun SearchScreen() {
                             ) { Text("Download all ${results.size}  ·  ${defaultsLabel()}") }
                         }
                     }
-                    items(results) { ResultRow(it) }
+                    items(results) { r ->
+                        if (SearchState.playlist != null) {
+                            ResultRow(r, picked = r.url in SearchState.picked, onPick = { SearchState.togglePick(r.url) })
+                        } else {
+                            ResultRow(r)
+                        }
+                    }
                     if (SearchState.hasMore) {
                         item {
                             LaunchedEffect(results.size) { SearchState.loadMore() }
@@ -292,6 +312,10 @@ fun SearchScreen() {
                             }
                         }
                     }
+                }
+                if (SearchState.playlist != null) {
+                    PlaylistBar { sheetOpen = true }
+                    if (sheetOpen) PlaylistSheet { sheetOpen = false }
                 }
             }
             SearchState.error != null -> {
@@ -329,7 +353,7 @@ private fun ModeButton(label: String, selected: Boolean, modifier: Modifier, onC
 }
 
 @Composable
-fun ResultRow(item: SearchItem) {
+fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? = null) {
     val ctx = LocalContext.current
     val expanded = UiState.expandedUrl == item.url
     var mode by rememberSaveable(item.url) { mutableStateOf(Prefs.mode) }
@@ -387,6 +411,9 @@ fun ResultRow(item: SearchItem) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (picked != null) {
+                    Checkbox(checked = picked, onCheckedChange = { onPick?.invoke() })
+                }
                 if (Prefs.showThumbs) {
                     Box(
                         Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(14.dp))

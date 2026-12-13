@@ -44,7 +44,7 @@ object DownloadCenter {
             val list = (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { taskFrom(it) } }
             // downloads that were still running when the app closed can only be retried
             tasks.value = list.map {
-                if (it.state == TaskState.QUEUED || it.state == TaskState.RUNNING)
+                if (it.state == TaskState.QUEUED || it.state == TaskState.RUNNING || it.state == TaskState.PAUSED)
                     it.copy(state = TaskState.FAILED, message = "Interrupted when the app closed. Tap Retry.", progress = 0f)
                 else it
             }
@@ -154,13 +154,58 @@ object DownloadCenter {
         }
     }
 
+    /** A download that is waiting, running or paused. */
+    fun isActive(t: DownloadTask) =
+        t.state == TaskState.QUEUED || t.state == TaskState.RUNNING || t.state == TaskState.PAUSED
+
     fun cancel(id: String) {
         cancelled.add(id)
-        tokens[id]?.cancelled = true
+        val token = tokens[id]
+        token?.cancel()
         val t = tasks.value.firstOrNull { it.id == id } ?: return
-        if (t.state == TaskState.QUEUED) {
+        // not started yet (waiting, or paused while waiting): nothing is running that could stop by itself
+        if (t.state == TaskState.QUEUED || (t.state == TaskState.PAUSED && token == null)) {
             jobs[id]?.cancel()
             update(id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
+        }
+    }
+
+    /** Cancels everything that is waiting, running or paused. Returns how many were cancelled. */
+    fun cancelAll(): Int {
+        val ids = tasks.value.filter { isActive(it) }.map { it.id }
+        ids.forEach { cancel(it) }
+        return ids.size
+    }
+
+    /** A running download stops where it is (and keeps its place); a waiting one leaves the line. */
+    fun pause(id: String) {
+        val t = tasks.value.firstOrNull { it.id == id } ?: return
+        when (t.state) {
+            TaskState.RUNNING -> {
+                tokens[id]?.pause()
+                update(id) { it.copy(state = TaskState.PAUSED, message = "Paused") }
+            }
+            TaskState.QUEUED -> {
+                jobs[id]?.cancel()
+                update(id) { it.copy(state = TaskState.PAUSED, message = "Paused", progress = 0f) }
+            }
+            else -> Unit
+        }
+    }
+
+    fun resume(ctx: Context, id: String) {
+        val app = ctx.applicationContext
+        val t = tasks.value.firstOrNull { it.id == id } ?: return
+        if (t.state != TaskState.PAUSED) return
+        val token = tokens[id]
+        if (token != null) {
+            // it never stopped running, only waiting: let it carry on
+            update(id) { it.copy(state = TaskState.RUNNING, message = "") }
+            token.resume()
+        } else {
+            update(id) { it.copy(state = TaskState.QUEUED, message = "") }
+            startService(app)
+            launchTask(app, t)
         }
     }
 
@@ -181,7 +226,7 @@ object DownloadCenter {
     /** kind: "all", "finished" (done) or "unfinished" (failed / cancelled). Running and queued ones are never removed. */
     fun clear(kind: String): Int {
         val gone = tasks.value.filter {
-            it.state != TaskState.QUEUED && it.state != TaskState.RUNNING && when (kind) {
+            !isActive(it) && when (kind) {
                 "finished" -> it.state == TaskState.DONE
                 "unfinished" -> it.state != TaskState.DONE
                 else -> true

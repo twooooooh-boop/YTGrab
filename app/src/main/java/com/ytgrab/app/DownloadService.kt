@@ -30,13 +30,15 @@ class DownloadService : Service() {
         startForeground(NOTIF_ID, buildNotification("Starting…", 0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         scope.launch {
             DownloadCenter.tasks.collect { list ->
-                val active = list.filter { it.state == TaskState.QUEUED || it.state == TaskState.RUNNING }
+                val active = list.filter { DownloadCenter.isActive(it) }
+                val working = active.count { it.state != TaskState.PAUSED }
                 if (active.isEmpty()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
                     val avg = (active.map { it.progress }.average() * 100).toInt()
-                    nm.notify(NOTIF_ID, buildNotification("Downloading ${active.size} item(s)", avg, false))
+                    val text = if (working == 0) "Paused · ${active.size} item(s)" else "Downloading $working item(s)"
+                    nm.notify(NOTIF_ID, buildNotification(text, avg, false))
                 }
             }
         }

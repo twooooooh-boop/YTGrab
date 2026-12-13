@@ -72,6 +72,12 @@ class PlaybackService : Service() {
             override fun onSkipToNext() { Playback.seekBy(seekMs()) }
             override fun onSkipToPrevious() { Playback.seekBy(-seekMs()) }
             override fun onStop() { Playback.close() }
+            override fun onCustomAction(action: String, extras: android.os.Bundle?) {
+                if (action == ACTION_CLOSE) {
+                    Playback.close()
+                    shutdown()
+                }
+            }
         })
         session.isActive = true
         Playback.exo(applicationContext).addListener(listener)
@@ -144,6 +150,8 @@ class PlaybackService : Service() {
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(actions)
+                // the X on the Android 13+ media card (it ignores notification buttons and reads the session instead)
+                .addCustomAction(PlaybackState.CustomAction.Builder(ACTION_CLOSE, "Close", R.drawable.ic_np_close).build())
                 .setState(
                     st, p.currentPosition.coerceAtLeast(0L),
                     if (st == PlaybackState.STATE_PLAYING) p.playbackParameters.speed else 0f,

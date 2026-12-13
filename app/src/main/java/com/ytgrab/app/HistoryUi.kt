@@ -55,14 +55,30 @@ import coil.compose.AsyncImage
 
 /** Clear button that drops down: All / Finished / Unfinished. Used by Downloads and Watch history. */
 @Composable
-fun ClearMenu(onAll: () -> Unit, onFinished: () -> Unit, onUnfinished: () -> Unit) {
+fun ClearMenu(
+    what: String,
+    note: String,
+    onAll: () -> Unit,
+    onFinished: () -> Unit,
+    onUnfinished: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
+    var pending by remember { mutableStateOf<String?>(null) }   // which kind is waiting for a yes
+    pending?.let { kind ->
+        ConfirmDialog(
+            title = if (kind == "all") "Clear all $what?" else "Clear $kind $what?",
+            text = "This removes ${if (kind == "all") "everything" else "all $kind ones"} from the list. $note".trim(),
+            confirmLabel = "Clear",
+            onConfirm = { when (kind) { "all" -> onAll(); "finished" -> onFinished(); else -> onUnfinished() } },
+            onDismiss = { pending = null },
+        )
+    }
     Box {
         TextButton(onClick = { open = true }) { Text("Clear  ▾") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("All") }, onClick = { open = false; onAll() })
-            DropdownMenuItem(text = { Text("Finished") }, onClick = { open = false; onFinished() })
-            DropdownMenuItem(text = { Text("Unfinished") }, onClick = { open = false; onUnfinished() })
+            DropdownMenuItem(text = { Text("All") }, onClick = { open = false; pending = "all" })
+            DropdownMenuItem(text = { Text("Finished") }, onClick = { open = false; pending = "finished" })
+            DropdownMenuItem(text = { Text("Unfinished") }, onClick = { open = false; pending = "unfinished" })
         }
     }
 }
@@ -101,6 +117,8 @@ fun WatchHistoryScreen() {
         ) {
             if (list.isNotEmpty()) {
                 ClearMenu(
+                    what = "watch history",
+                    note = "Nothing is deleted from your phone.",
                     onAll = { toastCleared(ctx, WatchHistory.clear("all"), "all", "item") },
                     onFinished = { toastCleared(ctx, WatchHistory.clear("finished"), "finished", "item") },
                     onUnfinished = { toastCleared(ctx, WatchHistory.clear("unfinished"), "unfinished", "item") },

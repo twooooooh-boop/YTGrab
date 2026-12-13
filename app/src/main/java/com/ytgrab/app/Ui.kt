@@ -46,7 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "3.10.2"
+const val APP_VERSION = "3.11.0"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
@@ -63,7 +63,7 @@ object UiState {
 fun AppRoot() {
     val ctx = LocalContext.current
     val tasks by DownloadCenter.tasks.collectAsStateWithLifecycle()
-    val active = tasks.count { it.state == TaskState.QUEUED || it.state == TaskState.RUNNING }
+    val active = tasks.count { DownloadCenter.isActive(it) }
 
     val focus = LocalFocusManager.current
 

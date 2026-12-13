@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -76,6 +77,11 @@ object Playback {
     /** True for upright videos (phone-shaped), so fullscreen can stay portrait. */
     val portrait: Boolean get() = videoW in 1 until videoH
     var opts by mutableStateOf<StreamOptions?>(null)
+
+    var loop by mutableStateOf(false)               // repeat the current video / song
+    var sleepEndsAt by mutableLongStateOf(0L)       // 0 = no sleep timer
+    var sleepLeftMs by mutableLongStateOf(0L)
+    private var sleepJob: Job? = null
 
     private var player: ExoPlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -211,6 +217,8 @@ object Playback {
         p.stop()
         p.clearMediaItems()
         p.setPlaybackParameters(PlaybackParameters(1f))
+        setLoop(Prefs.loopDefault)
+        if (sleepEndsAt == 0L && Prefs.sleepDefaultMin > 0) setSleep(Prefs.sleepDefaultMin)
         if (item.localUri != null) {
             p.setMediaItem(MediaItem.fromUri(item.localUri), resumeMs)
             p.prepare()
@@ -271,6 +279,31 @@ object Playback {
 
     fun pause() {
         player?.pause()
+    }
+
+    /** Repeat the current video / song forever (on) or play it once (off). */
+    fun setLoop(on: Boolean) {
+        loop = on
+        player?.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+    }
+
+    /** Pauses playback after [minutes]; 0 turns the timer off. */
+    fun setSleep(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            sleepEndsAt = 0L
+            sleepLeftMs = 0L
+            return
+        }
+        val ms = minutes * 60_000L
+        sleepEndsAt = System.currentTimeMillis() + ms
+        sleepLeftMs = ms
+        sleepJob = scope.launch {
+            delay(ms)
+            player?.pause()
+            sleepEndsAt = 0L
+            sleepLeftMs = 0L
+        }
     }
 
     fun seekBy(ms: Long) {
@@ -339,6 +372,7 @@ object Playback {
         bufferedMs = p.bufferedPosition
         val d = p.duration
         if (d > 0) durationMs = d
+        if (sleepEndsAt > 0L) sleepLeftMs = (sleepEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
         WatchHistory.tick(positionMs, durationMs)
     }
 
@@ -357,6 +391,8 @@ object Playback {
         loading = false
         error = null
         opts = null
+        setSleep(0)
+        setLoop(false)
         PlaybackService.sync(null)
     }
 }

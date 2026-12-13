@@ -214,6 +214,8 @@ fun SettingsScreen() {
     val ctx = LocalContext.current
     val status by Engine.status.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmRestore by remember { mutableStateOf(false) }
+    var confirmHistoryOff by remember { mutableStateOf(false) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
@@ -288,10 +290,25 @@ fun SettingsScreen() {
                 "Double-tap skip", "How far a double tap on the left or right side jumps. Keep tapping to add up.",
                 Prefs.doubleTapSeek,
             ) { Prefs.doubleTapSeek = it; Prefs.save() }
+            SwitchRow("Loop by default", "Repeat the current video or song when it ends. You can still change it in the player.", Prefs.loopDefault) {
+                Prefs.loopDefault = it; Prefs.save()
+            }
+            DropdownRow(
+                "Sleep timer", "Starts by itself whenever you play something, then pauses playback when it runs out",
+                SLEEP_CHOICES, Prefs.sleepDefaultMin, { sleepLabel(it) },
+            ) { Prefs.sleepDefaultMin = it; Prefs.save() }
             SecondsRow(
                 "Back / forward buttons", "How far the two skip buttons jump (also on the picture-in-picture window)",
                 Prefs.buttonSeek,
             ) { Prefs.buttonSeek = it; Prefs.save() }
+        } }
+
+        item { Section("Playlists") {
+            SwitchRow(
+                "Tick all videos",
+                "When a playlist opens, every video starts ticked. Turn off to start with none ticked and pick the ones you want.",
+                Prefs.playlistTickAll,
+            ) { Prefs.playlistTickAll = it; Prefs.save() }
         } }
 
         item { Section("Download defaults") {
@@ -389,9 +406,15 @@ fun SettingsScreen() {
                 Prefs.openQueueAfterAdd = it; Prefs.save()
             }
             SwitchRow("Remember searches", "Shows your recent searches on the Search tab", Prefs.saveHistory) {
-                Prefs.saveHistory = it
-                if (!it) Prefs.history = emptyList()
-                Prefs.save()
+                if (it) {
+                    Prefs.saveHistory = true
+                    Prefs.save()
+                } else if (Prefs.history.isEmpty()) {
+                    Prefs.saveHistory = false
+                    Prefs.save()
+                } else {
+                    confirmHistoryOff = true
+                }
             }
         } }
 
@@ -403,7 +426,7 @@ fun SettingsScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(onClick = { exportLauncher.launch("ytgrab-settings.json") }, modifier = Modifier.weight(1f)) { Text("Backup") }
                 OutlinedButton(
-                    onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                    onClick = { confirmRestore = true },
                     modifier = Modifier.weight(1f),
                 ) { Text("Restore") }
             }
@@ -424,6 +447,31 @@ fun SettingsScreen() {
         item { Box(Modifier.padding(bottom = 24.dp)) }
     }
 
+    if (confirmRestore) {
+        ConfirmDialog(
+            title = "Restore settings from a file?",
+            text = "Settings in the file replace your current ones. Your downloaded files are not touched.",
+            confirmLabel = "Choose file",
+            dismissLabel = "Cancel",
+            danger = false,
+            onConfirm = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+            onDismiss = { confirmRestore = false },
+        )
+    }
+    if (confirmHistoryOff) {
+        ConfirmDialog(
+            title = "Stop remembering searches?",
+            text = "Your list of recent searches will be deleted.",
+            confirmLabel = "Turn off",
+            dismissLabel = "Keep",
+            onConfirm = {
+                Prefs.saveHistory = false
+                Prefs.history = emptyList()
+                Prefs.save()
+            },
+            onDismiss = { confirmHistoryOff = false },
+        )
+    }
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },

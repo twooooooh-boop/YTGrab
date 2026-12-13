@@ -34,7 +34,11 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** What is needed to ask YouTube for the next page of the same search. */
-class MoreToken(val handler: SearchQueryHandler, val page: Page)
+/** Next page of a search ([handler]) or of a playlist ([playlistUrl]). */
+class MoreToken(val handler: SearchQueryHandler?, val page: Page, val playlistUrl: String? = null)
+
+/** What YouTube says about a playlist: its name and how many videos it holds (-1 = unknown). */
+class PlaylistMeta(val name: String, val count: Long, val url: String)
 
 /** One page of search results plus what YouTube said about the query. */
 class SearchPage(
@@ -42,6 +46,7 @@ class SearchPage(
     val corrected: String? = null,     // "Showing results for ..."
     val didYouMean: String? = null,    // "Did you mean ...?"
     val more: MoreToken? = null,
+    val playlist: PlaylistMeta? = null,  // set when the link was a playlist
 )
 
 /** YouTube access through the NewPipe extractor: search, stream list, download, mux, tag. */
@@ -136,7 +141,11 @@ object Engine {
                 }
                 StreamingService.LinkType.PLAYLIST -> {
                     val pl = retry { PlaylistInfo.getInfo(svc, link) }
-                    SearchPage(pl.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toItem() })
+                    SearchPage(
+                        pl.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toItem() },
+                        more = pl.nextPage?.let { MoreToken(null, it, link) },
+                        playlist = PlaylistMeta(pl.name.orEmpty(), pl.streamCount, link),
+                    )
                 }
                 else -> throw IllegalStateException("Paste a video or playlist link (channel links are not supported)")
             }
@@ -175,9 +184,18 @@ object Engine {
 
     /** The next page of the same search. */
     suspend fun searchMore(token: MoreToken): SearchPage = withContext(Dispatchers.IO) {
-        val page = SearchInfo.getMoreItems(ServiceList.YouTube, token.handler, token.page)
-        val items = page.items.filterIsInstance<StreamInfoItem>().map { it.toItem() }
-        SearchPage(items, more = page.nextPage?.let { MoreToken(token.handler, it) })
+        val svc = ServiceList.YouTube
+        val playlistUrl = token.playlistUrl
+        if (playlistUrl != null) {
+            val page = retry { PlaylistInfo.getMoreItems(svc, playlistUrl, token.page) }
+            val items = page.items.filterIsInstance<StreamInfoItem>().map { it.toItem() }
+            SearchPage(items, more = page.nextPage?.let { MoreToken(null, it, playlistUrl) })
+        } else {
+            val handler = token.handler ?: throw IllegalStateException("Missing search handler")
+            val page = SearchInfo.getMoreItems(svc, handler, token.page)
+            val items = page.items.filterIsInstance<StreamInfoItem>().map { it.toItem() }
+            SearchPage(items, more = page.nextPage?.let { MoreToken(handler, it) })
+        }
     }
 
     /** Live YouTube search suggestions (the same ones youtube.com shows while you type). */

@@ -1,7 +1,7 @@
 package com.ytgrab.app
 
 enum class Mode { VIDEO, AUDIO }
-enum class TaskState { QUEUED, RUNNING, DONE, FAILED, CANCELLED }
+enum class TaskState { QUEUED, RUNNING, PAUSED, DONE, FAILED, CANCELLED }
 
 data class SearchItem(
     val id: String,
@@ -33,10 +33,42 @@ data class DownloadTask(
     val fileUri: String = "",
 )
 
+/** Lets a running download be cancelled or paused. Download threads call [check] often; while paused they wait there. */
 class CancelToken {
     @Volatile var cancelled = false
+        private set
+    @Volatile var paused = false
+        private set
+    private val lock = java.util.concurrent.locks.ReentrantLock()
+    private val wake = lock.newCondition()
+
+    fun cancel() {
+        cancelled = true
+        lock.lock()
+        try { wake.signalAll() } finally { lock.unlock() }
+    }
+
+    fun pause() {
+        paused = true
+    }
+
+    fun resume() {
+        lock.lock()
+        try {
+            paused = false
+            wake.signalAll()
+        } finally { lock.unlock() }
+    }
+
     fun check() {
         if (cancelled) throw java.util.concurrent.CancellationException("cancelled")
+        if (paused) {
+            lock.lock()
+            try {
+                while (paused && !cancelled) wake.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } finally { lock.unlock() }
+            if (cancelled) throw java.util.concurrent.CancellationException("cancelled")
+        }
     }
 }
 

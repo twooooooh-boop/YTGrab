@@ -35,6 +35,16 @@ val PALETTES = listOf(
     Palette("mint", "Mint", Color(0xFF2B9348)),
     Palette("sakura", "Sakura", Color(0xFFE56B9B)),
     Palette("graphite", "Graphite", Color(0xFF555B66)),
+    Palette("midnight", "Midnight", Color(0xFF3F4FB8)),
+    Palette("forest", "Forest", Color(0xFF2D6A4F)),
+    Palette("coffee", "Coffee", Color(0xFF8B5E3C)),
+    Palette("lavender", "Lavender", Color(0xFF8E6BCB)),
+    Palette("ruby", "Ruby", Color(0xFFB0124F)),
+    Palette("sky", "Sky", Color(0xFF2F7DE1)),
+    Palette("lime", "Lime", Color(0xFF5C940D)),
+    Palette("peach", "Peach", Color(0xFFD9573F)),
+    Palette("aqua", "Aqua", Color(0xFF0B8F8A)),
+    Palette("steel", "Steel", Color(0xFF3D5A80)),
 )
 
 private fun mix(a: Color, b: Color, f: Float) = lerp(a, b, f)

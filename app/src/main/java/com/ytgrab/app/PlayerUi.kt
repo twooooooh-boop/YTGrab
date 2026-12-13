@@ -348,9 +348,10 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var speedOpen by remember { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
+    var sleepOpen by remember { mutableStateOf(false) }
 
-    LaunchedEffect(controls, Playback.isPlaying, touch, drag, speedOpen, qualityOpen) {
-        if (controls && Playback.isPlaying && drag == null && !speedOpen && !qualityOpen) {
+    LaunchedEffect(controls, Playback.isPlaying, touch, drag, speedOpen, qualityOpen, sleepOpen) {
+        if (controls && Playback.isPlaying && drag == null && !speedOpen && !qualityOpen && !sleepOpen) {
             delay(3500)
             controls = false
         }
@@ -456,6 +457,11 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                         Icon(Icons.Default.KeyboardArrowDown, "Minimize", Modifier.size(32.dp), tint = Color.White)
                     }
                     Spacer(Modifier.weight(1f))
+                    Pill(if (Playback.loop) "🔁 On" else "🔁") { Playback.setLoop(!Playback.loop); touch++ }
+                    Box {
+                        Pill(if (Playback.sleepEndsAt > 0L) "😴 ${fmtLeft(Playback.sleepLeftMs)}" else "😴") { sleepOpen = true; touch++ }
+                        SleepMenu(sleepOpen) { sleepOpen = false }
+                    }
                     Box {
                         Pill(if (Playback.speed == 1f) "1x" else "${Playback.speed}x") { speedOpen = true; touch++ }
                         DropdownMenu(expanded = speedOpen, onDismissRequest = { speedOpen = false }) {
@@ -610,6 +616,8 @@ private fun PlayerInfo(item: PlayItem) {
             ModeChip("🎬  Video", Playback.mode == Mode.VIDEO, Modifier.weight(1f)) { Playback.setMode(ctx, Mode.VIDEO) }
             ModeChip("🎵  Audio", Playback.mode == Mode.AUDIO, Modifier.weight(1f)) { Playback.setMode(ctx, Mode.AUDIO) }
         }
+
+        LoopSleepRow()
 
         val page = item.pageUrl
         if (page != null) {
