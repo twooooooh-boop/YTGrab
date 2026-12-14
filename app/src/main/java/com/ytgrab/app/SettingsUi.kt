@@ -778,7 +778,7 @@ fun SettingsScreen(listState: LazyListState) {
             }
 
             // results sit on top of the list; tapping one hides them and the list underneath scrolls to the row
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = tokens.isNotEmpty() && showResults,
                 enter = fadeIn(tween(160)),
                 exit = fadeOut(tween(200)),
