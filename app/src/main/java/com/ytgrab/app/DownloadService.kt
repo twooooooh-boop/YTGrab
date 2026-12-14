@@ -31,13 +31,17 @@ class DownloadService : Service() {
         scope.launch {
             DownloadCenter.tasks.collect { list ->
                 val active = list.filter { DownloadCenter.isActive(it) }
-                val working = active.count { it.state != TaskState.PAUSED }
+                val working = active.count { it.state == TaskState.RUNNING }
                 if (active.isEmpty()) {
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
                     val avg = (active.map { it.progress }.average() * 100).toInt()
-                    val text = if (working == 0) "Paused · ${active.size} item(s)" else "Downloading $working item(s)"
+                    val text = when {
+                        working > 0 -> "Downloading · ${active.size} in line"
+                        active.all { it.state == TaskState.PAUSED } -> "Paused · ${active.size} item(s)"
+                        else -> "Waiting · ${active.size} item(s)"
+                    }
                     nm.notify(NOTIF_ID, buildNotification(text, avg, false))
                 }
             }

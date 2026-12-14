@@ -8,28 +8,41 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-/** Download queue: runs up to N downloads in parallel, each with its own thread count. */
+/**
+ * Download queue: strictly one download at a time, in the order they were added
+ * (a playlist downloads first video to last). Each file still uses its own thread count.
+ */
 object DownloadCenter {
     val tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val jobs = ConcurrentHashMap<String, Job>()
     private val tokens = ConcurrentHashMap<String, CancelToken>()
     private val cancelled = ConcurrentHashMap.newKeySet<String>()
-    @Volatile private var permits = Semaphore(Prefs.maxParallel.coerceAtLeast(1))
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var worker: Job? = null
 
-    fun setMaxParallel(n: Int) {
-        permits = Semaphore(n.coerceAtLeast(1))
+    /** Starts the single worker (once) and wakes it. It always takes the first waiting download in list order. */
+    private fun kick(app: Context) {
+        synchronized(this) {
+            if (worker?.isActive != true) {
+                worker = scope.launch {
+                    while (true) {
+                        val next = tasks.value.firstOrNull { it.state == TaskState.QUEUED }
+                        if (next == null) wake.receive() else runTask(app, next)
+                    }
+                }
+            }
+        }
+        wake.trySend(Unit)
     }
 
     private var sp: SharedPreferences? = null
@@ -109,13 +122,7 @@ object DownloadCenter {
         tasks.update { it + fresh }
         persist()
         startService(app)
-        fresh.forEach { launchTask(app, it) }
-    }
-
-    private fun launchTask(app: Context, t: DownloadTask) {
-        jobs[t.id] = scope.launch {
-            permits.withPermit { runTask(app, t) }
-        }
+        kick(app)
     }
 
     private fun runTask(app: Context, t: DownloadTask) {
@@ -165,7 +172,6 @@ object DownloadCenter {
         val t = tasks.value.firstOrNull { it.id == id } ?: return
         // not started yet (waiting, or paused while waiting): nothing is running that could stop by itself
         if (t.state == TaskState.QUEUED || (t.state == TaskState.PAUSED && token == null)) {
-            jobs[id]?.cancel()
             update(id) { it.copy(state = TaskState.CANCELLED, message = "Cancelled") }
         }
     }
@@ -186,7 +192,6 @@ object DownloadCenter {
                 update(id) { it.copy(state = TaskState.PAUSED, message = "Paused") }
             }
             TaskState.QUEUED -> {
-                jobs[id]?.cancel()
                 update(id) { it.copy(state = TaskState.PAUSED, message = "Paused", progress = 0f) }
             }
             else -> Unit
@@ -205,7 +210,7 @@ object DownloadCenter {
         } else {
             update(id) { it.copy(state = TaskState.QUEUED, message = "") }
             startService(app)
-            launchTask(app, t)
+            kick(app)
         }
     }
 
@@ -215,7 +220,7 @@ object DownloadCenter {
         cancelled.remove(id)
         update(id) { it.copy(state = TaskState.QUEUED, progress = 0f, message = "") }
         startService(app)
-        launchTask(app, t)
+        kick(app)
     }
 
     fun remove(id: String) {

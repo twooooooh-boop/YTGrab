@@ -25,7 +25,6 @@ object Prefs {
     var audioBitrate by mutableStateOf("Best")
     var fallbackBest by mutableStateOf(true)      // missing quality -> best (false = closest lower)
     var threads by mutableIntStateOf(4)
-    var maxParallel by mutableIntStateOf(2)
     var chunkMb by mutableIntStateOf(4)
     var wifiOnly by mutableStateOf(false)
 
@@ -79,7 +78,6 @@ object Prefs {
         put("audioBitrate", audioBitrate)
         put("fallbackBest", fallbackBest)
         put("threads", threads)
-        put("maxParallel", maxParallel)
         put("chunkMb", chunkMb)
         put("wifiOnly", wifiOnly)
         put("artVideo", artVideo)
@@ -119,7 +117,6 @@ object Prefs {
         if (br == "Best" || br.toIntOrNull() != null) audioBitrate = br
         fallbackBest = o.optBoolean("fallbackBest", fallbackBest)
         threads = o.optInt("threads", threads).coerceIn(1, 16)
-        maxParallel = o.optInt("maxParallel", maxParallel).coerceIn(1, 5)
         chunkMb = o.optInt("chunkMb", chunkMb).takeIf { it in listOf(2, 4, 8) } ?: chunkMb
         wifiOnly = o.optBoolean("wifiOnly", wifiOnly)
         artVideo = o.optBoolean("artVideo", artVideo)
@@ -152,7 +149,7 @@ object Prefs {
     fun reset() {
         themeId = "dynamic"; appearance = "system"; amoled = false; showThumbs = true
         mode = Mode.VIDEO; videoHeight = 1080; audioBitrate = "Best"; fallbackBest = true
-        threads = 4; maxParallel = 2; chunkMb = 4; wifiOnly = false
+        threads = 4; chunkMb = 4; wifiOnly = false
         artVideo = true; artAudio = true; squareCover = true; coverQuality = 92; embedTags = true
         folder = "YTGrab"; nameTemplate = "title"
         closeAfterAdd = true; openQueueAfterAdd = false; saveHistory = true

@@ -147,7 +147,7 @@ object Engine {
                         playlist = PlaylistMeta(pl.name.orEmpty(), pl.streamCount, link),
                     )
                 }
-                else -> throw IllegalStateException("Paste a video or playlist link (channel links are not supported)")
+                else -> throw IllegalStateException("Channel links are not supported, because a channel can hold thousands of videos. Paste a video or playlist link.")
             }
         } else {
             // 1. the same search youtube.com does (all result types, we keep the videos)

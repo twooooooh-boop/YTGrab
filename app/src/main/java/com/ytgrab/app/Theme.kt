@@ -2,11 +2,15 @@ package com.ytgrab.app
 
 import android.app.Activity
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -17,7 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 class Palette(val id: String, val name: String, val seed: Color)
@@ -117,14 +123,27 @@ fun schemeFor(seed: Color, dark: Boolean, amoled: Boolean): ColorScheme {
 
 private val AppShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
-    small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(18.dp),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(32.dp),
+    small = RoundedCornerShape(14.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(26.dp),
+    extraLarge = RoundedCornerShape(34.dp),
 )
 
+private val AppTypography = Typography().let { t ->
+    t.copy(
+        headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
+        headlineMedium = t.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+        headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp),
+        titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+        titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.3.sp),
+    )
+}
+
+/** The colours the current settings ask for (before any animation). */
 @Composable
-fun YTGrabTheme(content: @Composable () -> Unit) {
+fun targetColorScheme(): ColorScheme {
     val sysDark = isSystemInDarkTheme()
     val dark = when (Prefs.appearance) {
         "light" -> false
@@ -133,7 +152,7 @@ fun YTGrabTheme(content: @Composable () -> Unit) {
     }
     val ctx = LocalContext.current
     val palette = PALETTES.firstOrNull { it.id == Prefs.themeId }
-    val scheme: ColorScheme = if (palette == null && Build.VERSION.SDK_INT >= 31) {
+    return if (palette == null && Build.VERSION.SDK_INT >= 31) {
         val base = if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         if (dark && Prefs.amoled) {
             base.copy(
@@ -149,6 +168,55 @@ fun YTGrabTheme(content: @Composable () -> Unit) {
     } else {
         schemeFor((palette ?: PALETTES[0]).seed, dark, Prefs.amoled && dark)
     }
+}
+
+@Composable
+private fun fade(c: Color): Color =
+    animateColorAsState(c, tween(500, easing = FastOutSlowInEasing), label = "theme").value
+
+/** Every colour glides to its new value, so changing theme, mode or AMOLED is a smooth cross-fade. */
+@Composable
+private fun animatedScheme(t: ColorScheme): ColorScheme = t.copy(
+    primary = fade(t.primary),
+    onPrimary = fade(t.onPrimary),
+    primaryContainer = fade(t.primaryContainer),
+    onPrimaryContainer = fade(t.onPrimaryContainer),
+    secondary = fade(t.secondary),
+    onSecondary = fade(t.onSecondary),
+    secondaryContainer = fade(t.secondaryContainer),
+    onSecondaryContainer = fade(t.onSecondaryContainer),
+    tertiary = fade(t.tertiary),
+    onTertiary = fade(t.onTertiary),
+    tertiaryContainer = fade(t.tertiaryContainer),
+    onTertiaryContainer = fade(t.onTertiaryContainer),
+    background = fade(t.background),
+    onBackground = fade(t.onBackground),
+    surface = fade(t.surface),
+    onSurface = fade(t.onSurface),
+    surfaceVariant = fade(t.surfaceVariant),
+    onSurfaceVariant = fade(t.onSurfaceVariant),
+    outline = fade(t.outline),
+    outlineVariant = fade(t.outlineVariant),
+    surfaceContainerLowest = fade(t.surfaceContainerLowest),
+    surfaceContainerLow = fade(t.surfaceContainerLow),
+    surfaceContainer = fade(t.surfaceContainer),
+    surfaceContainerHigh = fade(t.surfaceContainerHigh),
+    surfaceContainerHighest = fade(t.surfaceContainerHighest),
+    error = fade(t.error),
+    onError = fade(t.onError),
+    errorContainer = fade(t.errorContainer),
+    onErrorContainer = fade(t.onErrorContainer),
+)
+
+@Composable
+fun YTGrabTheme(content: @Composable () -> Unit) {
+    val sysDark = isSystemInDarkTheme()
+    val dark = when (Prefs.appearance) {
+        "light" -> false
+        "dark" -> true
+        else -> sysDark
+    }
+    val scheme = animatedScheme(targetColorScheme())
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -161,5 +229,5 @@ fun YTGrabTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    MaterialTheme(colorScheme = scheme, shapes = AppShapes, content = content)
+    MaterialTheme(colorScheme = scheme, shapes = AppShapes, typography = AppTypography, content = content)
 }

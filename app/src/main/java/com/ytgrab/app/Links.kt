@@ -9,6 +9,10 @@ object Links {
     )
     private val idRx = Regex("^[A-Za-z0-9_-]{11}$")
 
+    /** True for a channel / user link (the app does not load those, see Engine.search). */
+    fun isChannel(url: String): Boolean =
+        Regex("youtube\\.com/(@|channel/|c/|user/)", RegexOption.IGNORE_CASE).containsMatchIn(url)
+
     /** The first YouTube video or playlist link in [text] (with or without https://), or null. */
     fun extract(text: String): String? {
         for (m in rx.findAll(text)) {

@@ -26,6 +26,9 @@ object SearchState {
     var hasMore by mutableStateOf(false)
     var loadingMore by mutableStateOf(false)
 
+    /** Set when a new search (or a clear) starts; the result list then jumps to the top once and resets this. */
+    var scrollTop by mutableStateOf(false)
+
     // playlist mode: every page is loaded, each video has a tick, and one choice of type + quality covers the ticked ones
     var playlist by mutableStateOf<PlaylistMeta?>(null)
     var loadingAll by mutableStateOf(false)
@@ -68,6 +71,7 @@ object SearchState {
 
     /** Back from the results to the empty search page (the typed text stays so it can be edited). */
     fun clearResults() {
+        scrollTop = true
         allJob?.cancel()
         loadingAll = false
         playlist = null
@@ -85,6 +89,7 @@ object SearchState {
         if (q.isEmpty() || loading) return
         suggestJob?.cancel()
         Prefs.addHistory(q)
+        scrollTop = true
         allJob?.cancel()
         loadingAll = false
         playlist = null

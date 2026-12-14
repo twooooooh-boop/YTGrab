@@ -4,7 +4,7 @@ Android YouTube video/audio downloader built on the NewPipe extractor (the same 
 
 - Search by name or paste a video / playlist link
 - Tap a result: Video or Audio, a Quality list with the file size in MB under every option
-- Multi-threaded downloads (1-16 threads) + several downloads in parallel
+- Multi-threaded downloads (1-16 threads), one download at a time in order (playlists go first to last)
 - Cover art and title/artist are embedded in the finished mp4 / m4a files (each can be switched off)
 - 13 themes, light / dark / AMOLED, backup and restore of all settings
 - Saved to Downloads/<your folder name>

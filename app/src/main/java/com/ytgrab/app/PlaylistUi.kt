@@ -84,10 +84,10 @@ fun PlaylistHeader() {
     }
     val length = if (loading) "" else fmtTotal(SearchState.results.sumOf { it.durationSec })
 
-    Card(
+    AppCard(
         Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(28.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("PLAYLIST", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
@@ -134,7 +134,7 @@ fun PlaylistBar(onOpen: () -> Unit) {
     Surface(
         onClick = onOpen,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp,
         shadowElevation = 6.dp,
@@ -221,6 +221,11 @@ fun PlaylistSheet(onDismiss: () -> Unit) {
             Text(
                 if (Prefs.fallbackBest) "If a video does not have this quality, its best quality is used."
                 else "If a video does not have this quality, the closest lower one is used.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Text(
+                "Downloads run one at a time, in playlist order.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 

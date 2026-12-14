@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -105,7 +106,7 @@ fun ClockIcon(dp: Dp = 24.dp) {
 private fun clockText(ms: Long): String = fmtDur((ms / 1000).coerceAtLeast(0)).ifBlank { "0:00" }
 
 @Composable
-fun WatchHistoryScreen() {
+fun WatchHistoryScreen(listState: LazyListState) {
     val ctx = LocalContext.current
     val list = WatchHistory.items
     val finished = list.count { it.done }
@@ -131,12 +132,14 @@ fun WatchHistoryScreen() {
         }
 
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(list, key = { it.key }) { e ->
-                Card(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).clickable {
+                AppCard(
+                    modifier = Modifier.fillMaxWidth().animateItem(),
+                    onClick = {
                         // unfinished: carry on where it stopped. finished (or barely started): from the start
                         val resume = if (e.done || e.posMs < 3000L || (e.durMs > 0 && e.posMs >= e.durMs - 5000L)) 0L else e.posMs
                         if (e.pageUrl != null) {
@@ -146,8 +149,6 @@ fun WatchHistoryScreen() {
                             Playback.openLocal(ctx, e.title, e.thumb, e.localUri, e.audio, resume)
                         }
                     },
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 ) {
                     Row(
                         Modifier.padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
@@ -159,13 +160,13 @@ fun WatchHistoryScreen() {
                                 model = e.thumb,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.width(88.dp).height(50.dp).clip(RoundedCornerShape(10.dp)),
+                                modifier = Modifier.width(96.dp).height(54.dp).clip(RoundedCornerShape(14.dp)),
                             )
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
                                 e.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall,
                             )
                             val status = if (e.done) "✓ Finished" else "Unfinished · " + clockText(e.posMs)
                             Text(
@@ -177,7 +178,7 @@ fun WatchHistoryScreen() {
                             if (e.durMs > 0) {
                                 LinearProgressIndicator(
                                     progress = { if (e.done) 1f else (e.posMs.toFloat() / e.durMs).coerceIn(0f, 1f) },
-                                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
                                 )
                             }
                         }

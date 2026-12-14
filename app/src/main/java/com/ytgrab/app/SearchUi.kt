@@ -3,7 +3,15 @@
 package com.ytgrab.app
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +37,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +57,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -229,7 +243,7 @@ private fun NoteCard(text: String, action: String? = null, onAction: (() -> Unit
 }
 
 @Composable
-fun SearchScreen() {
+fun SearchScreen(listState: LazyListState) {
     val ctx = LocalContext.current
     val focus = LocalFocusManager.current
     val ready by Engine.ready.collectAsStateWithLifecycle()
@@ -237,15 +251,31 @@ fun SearchScreen() {
     val go = { focus.clearFocus(); SearchState.search() }
     var sheetOpen by remember { mutableStateOf(false) }   // the playlist download sheet
 
+    // a new search starts at the top; coming back to this tab keeps your place
+    LaunchedEffect(SearchState.scrollTop) {
+        if (SearchState.scrollTop) {
+            listState.scrollToItem(0)
+            SearchState.scrollTop = false
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("YTGrab", "Search or paste a YouTube link")
 
-        OutlinedTextField(
+        TextField(
             value = SearchState.query,
             onValueChange = { SearchState.onQueryChanged(it) },
             placeholder = { Text("Song, video, or link") },
             singleLine = true,
             shape = RoundedCornerShape(28.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                disabledIndicatorColor = Color.Transparent,
+                errorIndicatorColor = Color.Transparent,
+            ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).onFocusChanged { SearchState.focused = it.isFocused },
             leadingIcon = { Icon(Icons.Default.Search, null) },
             trailingIcon = {
@@ -265,19 +295,25 @@ fun SearchScreen() {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
 
         val results = SearchState.results
         when {
             SearchState.focused -> SuggestionPanel { go() }
-            SearchState.loading -> Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) {
+            SearchState.loading -> Column(
+                Modifier.fillMaxWidth().padding(40.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 CircularProgressIndicator()
+                Text("Searching…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             results.isNotEmpty() -> {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (SearchState.playlist != null) item { PlaylistHeader() }
                     SearchState.corrected?.let { c -> item { NoteCard("Showing results for “$c”") } }
@@ -292,7 +328,7 @@ fun SearchScreen() {
                                     Toast.makeText(ctx, "Added ${results.size} to queue", Toast.LENGTH_SHORT).show()
                                     if (Prefs.openQueueAfterAdd) Nav.tab = 1
                                 },
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().height(48.dp),
                             ) { Text("Download all ${results.size}  ·  ${defaultsLabel()}") }
                         }
                     }
@@ -319,13 +355,13 @@ fun SearchScreen() {
                 }
             }
             SearchState.error != null -> {
-                Card(
+                AppCard(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    color = MaterialTheme.colorScheme.errorContainer,
                 ) {
                     Text(
                         SearchState.error ?: "",
-                        Modifier.padding(16.dp),
+                        Modifier.padding(18.dp),
                         color = MaterialTheme.colorScheme.onErrorContainer,
                     )
                 }
@@ -336,7 +372,7 @@ fun SearchScreen() {
                     Links.extract(it)
                 }
                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (clipLink != null && SearchState.query.isBlank()) {
+                    if (clipLink != null && !Links.isChannel(clipLink) && SearchState.query.isBlank()) {
                         NoteCard("YouTube link in your clipboard", "Open") { SearchState.openLink(clipLink) }
                     }
                     EmptyState("🔎", "Find something to download", "Type a name, or paste a video or playlist link, then tap a result to choose video or audio and a quality.")
@@ -364,6 +400,7 @@ fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? =
     var opts by remember(item.url) { mutableStateOf(StreamCache.get(item.url)?.let { buildOptions(it) }) }
     var loading by remember(item.url) { mutableStateOf(false) }
     var error by remember(item.url) { mutableStateOf<String?>(null) }
+    val chevron by animateFloatAsState(if (expanded) 180f else 0f, tween(260, easing = FastOutSlowInEasing), label = "chevron")
 
     LaunchedEffect(expanded, attempt) {
         if (expanded && opts == null && !loading) {
@@ -397,181 +434,187 @@ fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? =
     val choices = if (mode == Mode.VIDEO) videoChoices(o) else audioChoices(o)
     val currentKey = if (mode == Mode.VIDEO) height.toString() else aBr
 
-    Card(
-        Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.animateContentSize()) {
-            Row(
-                Modifier.fillMaxWidth().clickable {
-                    UiState.expandedUrl = if (expanded) null else item.url
-                    UiState.qOpenUrl = null
-                }.padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (picked != null) {
-                    Checkbox(checked = picked, onCheckedChange = { onPick?.invoke() })
-                }
-                if (Prefs.showThumbs) {
+    AppCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable {
+                UiState.expandedUrl = if (expanded) null else item.url
+                UiState.qOpenUrl = null
+            }.padding(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (picked != null) {
+                Checkbox(checked = picked, onCheckedChange = { onPick?.invoke() })
+            }
+            if (Prefs.showThumbs) {
+                Box(
+                    Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        .clickable {
+                            Playback.open(ctx, item, mode, if (height in 1 until Prefs.playHeight) height else 0)
+                        },
+                ) {
+                    AsyncImage(
+                        model = item.thumb,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     Box(
-                        Modifier.width(128.dp).height(72.dp).clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                Playback.open(ctx, item, mode, if (height in 1 until Prefs.playHeight) height else 0)
-                            },
+                        Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(Color(0x99000000)),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        AsyncImage(
-                            model = item.thumb,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp), tint = Color.White)
+                    }
+                    if (item.durationSec > 0) {
                         Text(
-                            "▶",
+                            fmtDur(item.durationSec),
                             color = Color.White,
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
-                                .align(Alignment.Center)
-                                .clip(CircleShape)
-                                .background(Color(0x88000000))
-                                .padding(horizontal = 11.dp, vertical = 7.dp),
+                                .align(Alignment.BottomEnd)
+                                .padding(6.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xCC000000))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
-                        if (item.durationSec > 0) {
-                            Text(
-                                fmtDur(item.durationSec),
-                                color = Color.White,
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(5.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xCC000000))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp),
-                            )
-                        }
                     }
                 }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    item.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    listOf(item.channel, if (!Prefs.showThumbs) fmtDur(item.durationSec) else "").filter { it.isNotBlank() }.joinToString(" • "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        item.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        listOf(item.channel, if (!Prefs.showThumbs) fmtDur(item.durationSec) else "").filter { it.isNotBlank() }.joinToString(" • "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        if (expanded) "Tap to close" else "Tap to choose format & size",
-                        style = MaterialTheme.typography.labelSmall,
+                        if (expanded) "Hide options" else "Download options",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.primary,
+                    )
+                    Icon(
+                        Icons.Default.KeyboardArrowDown, null,
+                        Modifier.size(18.dp).rotate(chevron),
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 }
             }
+        }
 
-            if (expanded) {
-                Column(
-                    Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(tween(280, easing = FastOutSlowInEasing)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(120)),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModeButton("🎬  Video", mode == Mode.VIDEO, Modifier.weight(1f)) { mode = Mode.VIDEO; UiState.qOpenUrl = null }
+                    ModeButton("🎵  Audio", mode == Mode.AUDIO, Modifier.weight(1f)) { mode = Mode.AUDIO; UiState.qOpenUrl = null }
+                }
+
+                // quality "button" that opens a vertical list
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ModeButton("🎬  Video", mode == Mode.VIDEO, Modifier.weight(1f)) { mode = Mode.VIDEO; UiState.qOpenUrl = null }
-                        ModeButton("🎵  Audio", mode == Mode.AUDIO, Modifier.weight(1f)) { mode = Mode.AUDIO; UiState.qOpenUrl = null }
-                    }
-
-                    // quality "button" that opens a vertical list
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    ) {
-                        Column {
-                            Row(
-                                Modifier.fillMaxWidth().clickable { UiState.qOpenUrl = if (qOpen) null else item.url }.padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("Quality", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Text(selTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        when {
-                                            loading -> "Reading sizes…"
-                                            selBytes > 0 -> fmtSize(selBytes)
-                                            else -> "Tap to see sizes"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                if (loading) {
-                                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Text(if (qOpen) "▲" else "▼", color = MaterialTheme.colorScheme.primary)
-                                }
+                    Column(Modifier.animateContentSize(tween(240, easing = FastOutSlowInEasing))) {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { UiState.qOpenUrl = if (qOpen) null else item.url }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Quality", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(selTitle, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    when {
+                                        loading -> "Reading sizes…"
+                                        selBytes > 0 -> fmtSize(selBytes)
+                                        else -> "Tap to see sizes"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            if (qOpen) {
-                                if (choices.isEmpty()) {
-                                    Text(
-                                        error?.let { "Could not load formats: $it" } ?: "Loading formats…",
-                                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (error != null) {
-                                        TextButton(
-                                            onClick = { opts = null; attempt++ },
-                                            modifier = Modifier.padding(start = 6.dp),
-                                        ) { Text("Try again") }
-                                    }
-                                }
-                                choices.forEach { c ->
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .clickable {
-                                                if (mode == Mode.VIDEO) height = c.key.toIntOrNull() ?: 0 else aBr = c.key
-                                                UiState.qOpenUrl = null
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(selected = c.key == currentKey, onClick = null, modifier = Modifier.padding(8.dp))
-                                        Column(Modifier.padding(vertical = 6.dp)) {
-                                            Text(c.title, style = MaterialTheme.typography.bodyLarge)
-                                            Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
+                            if (loading) {
+                                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    Icons.Default.KeyboardArrowDown, null,
+                                    Modifier.rotate(if (qOpen) 180f else 0f),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
+                        if (qOpen) {
+                            if (choices.isEmpty()) {
+                                Text(
+                                    error?.let { "Could not load formats: $it" } ?: "Loading formats…",
+                                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (error != null) {
+                                    TextButton(
+                                        onClick = { opts = null; attempt++ },
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    ) { Text("Try again") }
+                                }
+                            }
+                            choices.forEach { c ->
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clickable {
+                                            if (mode == Mode.VIDEO) height = c.key.toIntOrNull() ?: 0 else aBr = c.key
+                                            UiState.qOpenUrl = null
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    RadioButton(selected = c.key == currentKey, onClick = null, modifier = Modifier.padding(8.dp))
+                                    Column(Modifier.padding(vertical = 6.dp)) {
+                                        Text(c.title, style = MaterialTheme.typography.bodyLarge)
+                                        Text(c.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
                     }
+                }
 
-                    if (error != null && !qOpen) {
-                        Text(
-                            "Could not read sizes. You can still download; it will use the best match.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
+                if (error != null && !qOpen) {
+                    Text(
+                        "Could not read sizes. You can still download; it will use the best match.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
 
-                    Button(
-                        onClick = {
-                            DownloadCenter.enqueue(
-                                ctx, listOf(item),
-                                Prefs.options().copy(mode = mode, videoHeight = height, audioBitrate = aBr),
-                            )
-                            Toast.makeText(ctx, "Added to queue", Toast.LENGTH_SHORT).show()
-                            if (Prefs.closeAfterAdd) { UiState.expandedUrl = null; UiState.qOpenUrl = null }
-                            if (Prefs.openQueueAfterAdd) Nav.tab = 1
-                        },
-                        modifier = Modifier.fillMaxWidth().height(50.dp),
-                    ) {
-                        Text(
-                            (if (mode == Mode.VIDEO) "⬇  Download video" else "⬇  Download audio") +
-                                (if (selBytes > 0) "  ·  ${fmtSize(selBytes)}" else "")
+                Button(
+                    onClick = {
+                        DownloadCenter.enqueue(
+                            ctx, listOf(item),
+                            Prefs.options().copy(mode = mode, videoHeight = height, audioBitrate = aBr),
                         )
-                    }
+                        Toast.makeText(ctx, "Added to queue", Toast.LENGTH_SHORT).show()
+                        if (Prefs.closeAfterAdd) { UiState.expandedUrl = null; UiState.qOpenUrl = null }
+                        if (Prefs.openQueueAfterAdd) Nav.tab = 1
+                    },
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                ) {
+                    Text(
+                        (if (mode == Mode.VIDEO) "⬇  Download video" else "⬇  Download audio") +
+                            (if (selBytes > 0) "  ·  ${fmtSize(selBytes)}" else "")
+                    )
                 }
             }
         }

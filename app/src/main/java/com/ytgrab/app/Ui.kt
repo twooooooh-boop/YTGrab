@@ -8,15 +8,22 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List as QueueIcon
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
@@ -26,7 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,19 +43,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 
 const val REPO_URL = "github.com/twooooooh-boop/YTGrab"
-const val APP_VERSION = "3.11.0"
+const val APP_VERSION = "3.12.0"
 
 /** Which bottom tab is open (shared so other screens can jump to the queue). */
 object Nav {
@@ -98,44 +107,86 @@ fun AppRoot() {
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    val searchList = rememberLazyListState()
+    val queueList = rememberLazyListState()
+    val historyList = rememberLazyListState()
+    val settingsList = rememberLazyListState()
+
+    val bg = MaterialTheme.colorScheme.background
+    val glow = MaterialTheme.colorScheme.primary
+    val navColors = NavigationBarItemDefaults.colors(
+        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+    )
+
+    Box(
+        Modifier.fillMaxSize().background(bg).drawBehind {
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(glow.copy(alpha = 0.16f), Color.Transparent),
+                    startY = 0f, endY = size.height * 0.5f,
+                )
+            )
+        }
+    ) {
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
           Column {
             MiniPlayer()
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                NavigationBarItem(
-                    selected = Nav.tab == 0, onClick = { Nav.tab = 0 },
-                    icon = { Icon(Icons.Default.Search, null) }, label = { Text("Search") },
-                )
-                NavigationBarItem(
-                    selected = Nav.tab == 1, onClick = { Nav.tab = 1 },
-                    icon = {
-                        BadgedBox(badge = { if (active > 0) Badge { Text("$active") } }) {
-                            Icon(Icons.AutoMirrored.Filled.QueueIcon, null)
-                        }
-                    },
-                    label = { Text("Queue") },
-                )
-                NavigationBarItem(
-                    selected = Nav.tab == 2, onClick = { Nav.tab = 2 },
-                    icon = { ClockIcon() }, label = { Text("History") },
-                )
-                NavigationBarItem(
-                    selected = Nav.tab == 3, onClick = { Nav.tab = 3 },
-                    icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") },
-                )
+            Surface(
+                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shadowElevation = 10.dp,
+            ) {
+                NavigationBar(containerColor = Color.Transparent, tonalElevation = 0.dp) {
+                    NavigationBarItem(
+                        selected = Nav.tab == 0, onClick = { Nav.tab = 0 }, colors = navColors,
+                        icon = { Icon(Icons.Default.Search, null) }, label = { Text("Search") },
+                    )
+                    NavigationBarItem(
+                        selected = Nav.tab == 1, onClick = { Nav.tab = 1 }, colors = navColors,
+                        icon = {
+                            BadgedBox(badge = { if (active > 0) Badge { Text("$active") } }) { DownloadIcon() }
+                        },
+                        label = { Text("Downloads") },
+                    )
+                    NavigationBarItem(
+                        selected = Nav.tab == 2, onClick = { Nav.tab = 2 }, colors = navColors,
+                        icon = { ClockIcon() }, label = { Text("History") },
+                    )
+                    NavigationBarItem(
+                        selected = Nav.tab == 3, onClick = { Nav.tab = 3 }, colors = navColors,
+                        icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") },
+                    )
+                }
             }
           }
         }
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
-            when (Nav.tab) {
-                0 -> SearchScreen()
-                1 -> QueueScreen(tasks)
-                2 -> WatchHistoryScreen()
-                else -> SettingsScreen()
+            // each tab slides and fades in; every tab keeps its own scroll position (the list states live up here)
+            AnimatedContent(
+                targetState = Nav.tab,
+                modifier = Modifier.fillMaxSize(),
+                label = "tabs",
+                transitionSpec = {
+                    val dir = if (targetState > initialState) 1 else -1
+                    (fadeIn(tween(240, delayMillis = 70, easing = FastOutSlowInEasing)) +
+                        slideInHorizontally(tween(300, easing = FastOutSlowInEasing)) { dir * it / 12 })
+                        .togetherWith(
+                            fadeOut(tween(110)) +
+                                slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { -dir * it / 12 }
+                        )
+                },
+            ) { tab ->
+                when (tab) {
+                    0 -> SearchScreen(searchList)
+                    1 -> QueueScreen(tasks, queueList)
+                    2 -> WatchHistoryScreen(historyList)
+                    else -> SettingsScreen(settingsList)
+                }
             }
         }
     }
@@ -143,37 +194,5 @@ fun AppRoot() {
     if (Playback.current != null && !Playback.expanded && Playback.mode == Mode.VIDEO && !Playback.inPip) InAppPip()
     // in Android's picture-in-picture only the video is shown, even if it was our small window before
     if (playerOpen || (Playback.inPip && Playback.current != null)) FullPlayer()
-    }
-}
-
-@Composable
-fun ScreenHeader(title: String, subtitle: String? = null, trailing: @Composable (() -> Unit)? = null) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        trailing?.invoke()
-    }
-}
-
-@Composable
-fun EmptyState(emoji: String, title: String, text: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(emoji, style = MaterialTheme.typography.displayMedium)
-        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            text, style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-        )
     }
 }
