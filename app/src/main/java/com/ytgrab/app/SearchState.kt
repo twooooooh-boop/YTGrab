@@ -114,6 +114,7 @@ object SearchState {
                 hasMore = page.more != null
                 if (page.playlist != null && page.more != null) loadRestOfPlaylist()
                 if (results.isEmpty()) error = "No results. Try different words."
+                else if (page.playlist == null) Engine.prefetch(page.items.take(3).map { it.url })
             } catch (e: Throwable) {
                 results = emptyList()
                 corrected = null

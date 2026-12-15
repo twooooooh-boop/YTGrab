@@ -10,6 +10,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -67,8 +69,40 @@ object Engine {
                 YoutubeStreamExtractor.setPoTokenProvider(provider)
                 ready.value = true
                 status.value = "Engine ready (NewPipe extractor)"
+                warmUp(provider)
             } catch (e: Throwable) {
                 status.value = "Engine failed to start: ${e.message}"
+            }
+        }
+    }
+
+    /**
+     * Does the slow one-time work in the background right after start, so the first search,
+     * the first format list and the first play don't have to wait for it:
+     * opens the secure connections and builds the proof-of-origin session (a hidden web page).
+     */
+    private fun warmUp(provider: WebPoTokenProvider) {
+        for (u in listOf("https://www.youtube.com/generate_204", "https://i.ytimg.com/generate_204")) {
+            CoroutineScope(Dispatchers.IO).launch {
+                runCatching { Http.client.newCall(okhttp3.Request.Builder().url(u).header("User-Agent", Http.UA).build()).execute().close() }
+            }
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { provider.getWebClientPoToken("dQw4w9WgXcQ") }
+        }
+    }
+
+    private var prefetchJob: Job? = null
+
+    /** Quietly loads the format list of the first few results, so opening one shows sizes at once. */
+    fun prefetch(urls: List<String>) {
+        prefetchJob?.cancel()
+        if (Prefs.wifiOnly || !ready.value) return
+        prefetchJob = CoroutineScope(Dispatchers.IO).launch {
+            for (u in urls) {
+                if (!isActive) break
+                if (StreamCache.get(u) != null) continue
+                runCatching { StreamInfo.getInfo(u) }.onSuccess { StreamCache.put(u, it) }
             }
         }
     }
@@ -82,13 +116,19 @@ object Engine {
 
     // ---------- search ----------
 
+    /** A list thumbnail only needs ~300px: the smallest one that big loads far faster than YouTube's biggest. */
+    private fun pickThumb(list: List<org.schabi.newpipe.extractor.Image>): String {
+        val sorted = list.sortedBy { it.height }
+        return (sorted.firstOrNull { it.height >= 180 } ?: sorted.lastOrNull())?.url ?: ""
+    }
+
     private fun StreamInfoItem.toItem() = SearchItem(
         id = url,
         title = name ?: "(untitled)",
         channel = uploaderName ?: "",
         durationSec = duration.coerceAtLeast(0),
         url = url,
-        thumb = thumbnails.maxByOrNull { it.height }?.url ?: "",
+        thumb = pickThumb(thumbnails),
     )
 
     private fun StreamInfo.toItem() = SearchItem(
@@ -97,7 +137,7 @@ object Engine {
         channel = uploaderName ?: "",
         durationSec = duration.coerceAtLeast(0),
         url = url,
-        thumb = thumbnails.maxByOrNull { it.height }?.url ?: "",
+        thumb = pickThumb(thumbnails),
     )
 
     private fun runSearch(svc: StreamingService, q: String, filters: List<String>): Pair<SearchInfo, SearchQueryHandler> {
