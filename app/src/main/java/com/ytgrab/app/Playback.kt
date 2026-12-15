@@ -29,6 +29,7 @@ import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -90,12 +92,14 @@ object Playback {
     private var player: ExoPlayer? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    private var bufJob: Job? = null
+    private var pendingResume = 0L
 
     fun exo(ctx: Context): ExoPlayer {
         player?.let { return it }
         // no time limit: keep loading ahead until 100 MB are held in memory (and keep the last minute behind you)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(10_800_000, 10_800_000, 1_000, 2_500)
+            .setBufferDurationsMs(10_800_000, 10_800_000, 500, 1_000)
             .setTargetBufferBytes(100 * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .setBackBuffer(60_000, true)
@@ -117,7 +121,22 @@ object Playback {
             }
 
             override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
+                // the spinner only shows for a real wait, not for the blink of a seek inside what is already loaded
+                bufJob?.cancel()
+                if (state == Player.STATE_BUFFERING) {
+                    bufJob = scope.launch {
+                        delay(400)
+                        if (p.playbackState == Player.STATE_BUFFERING) buffering = true
+                    }
+                } else {
+                    buffering = false
+                }
+                // opened at a saved position: make sure it really started there
+                if (state == Player.STATE_READY && pendingResume > 0L) {
+                    val want = pendingResume
+                    pendingResume = 0L
+                    if (Math.abs(p.currentPosition - want) > 4_000L) p.seekTo(want)
+                }
                 wantsPlay = state != Player.STATE_ENDED && p.playWhenReady
                 if (state == Player.STATE_ENDED) {
                     isPlaying = false
@@ -233,9 +252,33 @@ object Playback {
             if (f >= 0.98) 0.0 else f
         } else 0.0
         val dsf = factory(ctx)
-        preJobs = streams.filter { it.second in 1L..(600L * 1024 * 1024) }.map { (url, len) ->
-            scope.launch(Dispatchers.IO) { cacheStream(dsf, url, len, startFrac, gen) }
-        }
+        val targets = streams.filter { it.second in 1L..(600L * 1024 * 1024) }
+        if (targets.isEmpty()) return
+        // Playing comes first: the disk loader only runs while the live buffer is comfortably full,
+        // and steps aside when it runs low, so it never slows down what you are watching.
+        preJobs = listOf(
+            scope.launch {
+                var running: List<Job> = emptyList()
+                var on = false
+                while (isActive && gen == preGen) {
+                    val pl = player
+                    val ahead = if (pl != null) pl.bufferedPosition - pl.currentPosition else 0L
+                    if (!on && ahead >= 45_000L) {
+                        on = true
+                        running = targets.map { (url, len) ->
+                            scope.launch(Dispatchers.IO) { cacheStream(dsf, url, len, startFrac, gen) }
+                        }
+                    } else if (on && ahead < 15_000L && pl?.isPlaying == true) {
+                        on = false
+                        writers.forEach { it.cancel() }
+                        running.forEach { it.cancel() }
+                    } else if (on && running.all { it.isCompleted }) {
+                        break
+                    }
+                    delay(1000)
+                }
+            }
+        )
     }
 
     private fun cacheStream(dsf: DataSource.Factory, url: String, len: Long, startFrac: Double, gen: Int) {
@@ -299,6 +342,8 @@ object Playback {
         changeLoop(Prefs.loopDefault)
         if (sleepEndsAt == 0L && Prefs.sleepDefaultMin > 0) setSleep(Prefs.sleepDefaultMin)
         if (item.localUri != null) {
+            p.setSeekParameters(SeekParameters.EXACT)
+            pendingResume = if (resumeMs > 3_000L) resumeMs else 0L
             p.setMediaItem(MediaItem.fromUri(item.localUri), resumeMs)
             p.prepare()
             p.playWhenReady = true
@@ -334,6 +379,8 @@ object Playback {
                         MergingMediaSource(source(ctx, v.video.content), source(ctx, v.audio.content))
                     }
                 }
+                p.setSeekParameters(SeekParameters.EXACT)
+                pendingResume = if (resumeMs > 3_000L) resumeMs else 0L
                 p.setMediaSource(src, resumeMs)
                 p.prepare()
                 p.playWhenReady = Prefs.autoPlay || resumeMs > 0
@@ -396,11 +443,13 @@ object Playback {
     fun seekBy(ms: Long) {
         val p = player ?: return
         val dur = if (p.duration > 0) p.duration else Long.MAX_VALUE
+        p.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         p.seekTo((p.currentPosition + ms).coerceIn(0L, dur))
         refresh()
     }
 
     fun seekTo(ms: Long) {
+        player?.setSeekParameters(SeekParameters.CLOSEST_SYNC)
         player?.seekTo(ms.coerceAtLeast(0L))
         refresh()
     }
@@ -455,7 +504,8 @@ object Playback {
 
     fun refresh() {
         val p = player ?: return
-        positionMs = p.currentPosition
+        // while the link is still being fetched the player is empty and says 0: keep the position we want to resume at
+        if (p.mediaItemCount > 0 && p.playbackState != Player.STATE_IDLE) positionMs = p.currentPosition
         bufferedMs = p.bufferedPosition
         val d = p.duration
         if (d > 0) durationMs = d
@@ -479,6 +529,8 @@ object Playback {
         WatchHistory.stop()
         wantsPlay = false
         job?.cancel()
+        bufJob?.cancel()
+        pendingResume = 0L
         stopPrecache()
         player?.stop()
         player?.clearMediaItems()

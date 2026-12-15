@@ -100,9 +100,9 @@ object WatchHistory {
         save()
     }
 
-    /** Called while playing: remembers how far it got, at most every 5 seconds. */
+    /** Called while playing: remembers how far it got, at most every 2 seconds. */
     fun tick(pos: Long, dur: Long) {
-        if (currentKey == null || System.currentTimeMillis() - lastSave < 5000) return
+        if (currentKey == null || System.currentTimeMillis() - lastSave < 2000) return
         write(pos, dur, false)
     }
 
