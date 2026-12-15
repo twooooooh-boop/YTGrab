@@ -297,9 +297,9 @@ private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDon
             // soft dark backing so the white stays readable on bright pictures
             drawRoundRect(Color(0x66000000), Offset(-pad, top - pad), Size(w + 2 * pad, h + 2 * pad), CornerRadius(h / 2f + pad))
             // not loaded yet: dim
-            drawRoundRect(Color(0x40FFFFFF), Offset(0f, top), Size(w, h), CornerRadius(h / 2f))
-            // already loaded (buffered): bright white
-            drawRoundRect(Color(0xF2FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
+            drawRoundRect(Color(0x33FFFFFF), Offset(0f, top), Size(w, h), CornerRadius(h / 2f))
+            // already loaded: faded white, like YouTube
+            drawRoundRect(Color(0x99FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawRoundRect(accent, Offset(0f, top), Size(w * frac.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawCircle(accent, if (dragging) 8.dp.toPx() else 6.dp.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
         }

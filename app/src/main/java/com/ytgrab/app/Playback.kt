@@ -3,6 +3,7 @@
 package com.ytgrab.app
 
 import android.content.Context
+import android.net.ConnectivityManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -19,11 +20,14 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
@@ -89,7 +93,14 @@ object Playback {
 
     fun exo(ctx: Context): ExoPlayer {
         player?.let { return it }
-        val p = ExoPlayer.Builder(ctx.applicationContext).build()
+        // no time limit: keep loading ahead until 100 MB are held in memory (and keep the last minute behind you)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(10_800_000, 10_800_000, 1_000, 2_500)
+            .setTargetBufferBytes(100 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBackBuffer(60_000, true)
+            .build()
+        val p = ExoPlayer.Builder(ctx.applicationContext).setLoadControl(loadControl).build()
         // proper media behaviour: audio focus, pause when headphones are pulled, keep playing with the screen off
         p.setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true,
@@ -139,7 +150,7 @@ object Playback {
             val app = ctx.applicationContext
             SimpleCache(
                 File(app.cacheDir, "play"),
-                LeastRecentlyUsedCacheEvictor(512L * 1024 * 1024),
+                LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024),
                 StandaloneDatabaseProvider(app),
             ).also { cache = it }
         } catch (e: Throwable) {
@@ -178,6 +189,73 @@ object Playback {
         )
     }
 
+    // ---------------------------------------------------------------- loading the whole video in the background
+
+    @Volatile private var preGen = 0
+    private var preJobs: List<Job> = emptyList()
+    private val writers = java.util.concurrent.CopyOnWriteArrayList<CacheWriter>()
+    private var mainKey: String? = null     // cache entry of the stream the loaded-part bar is measured on
+    private var mainLen = 0L
+
+    private fun lenOf(s: org.schabi.newpipe.extractor.stream.Stream): Long = (s.itagItem?.contentLength ?: 0L).coerceAtLeast(0L)
+
+    private fun stopPrecache() {
+        preGen++
+        preJobs.forEach { it.cancel() }
+        preJobs = emptyList()
+        writers.forEach { it.cancel() }
+        writers.clear()
+        mainKey = null
+        mainLen = 0L
+    }
+
+    /**
+     * While you watch, the rest of the video is also saved to the cache on disk (on Wi-Fi / unmetered
+     * connections only), beginning a bit ahead of the playhead and then the part before it.
+     * Seeking anywhere then plays at once, and nothing is downloaded twice.
+     */
+    private fun startPrecache(ctx: Context, streams: List<Pair<String, Long>>, resumeMs: Long, durationMs: Long) {
+        stopPrecache()
+        val main = streams.firstOrNull() ?: return
+        if (main.second in 1L..(600L * 1024 * 1024)) {
+            mainKey = cacheKey(Uri.parse(main.first))
+            mainLen = main.second
+        }
+        val metered = try {
+            (ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+        } catch (e: Throwable) {
+            true
+        }
+        if (metered) return
+        val gen = preGen
+        val startFrac = if (durationMs > 0) {
+            val f = (resumeMs + 150_000L).toDouble() / durationMs
+            if (f >= 0.98) 0.0 else f
+        } else 0.0
+        val dsf = factory(ctx)
+        preJobs = streams.filter { it.second in 1L..(600L * 1024 * 1024) }.map { (url, len) ->
+            scope.launch(Dispatchers.IO) { cacheStream(dsf, url, len, startFrac, gen) }
+        }
+    }
+
+    private fun cacheStream(dsf: DataSource.Factory, url: String, len: Long, startFrac: Double, gen: Int) {
+        val start = (len * startFrac).toLong().coerceIn(0L, len - 1)
+        for ((from, to) in listOf(start to len, 0L to start)) {
+            if (to - from <= 0L || gen != preGen) continue
+            val ds = dsf.createDataSource() as? CacheDataSource ?: return
+            val spec = DataSpec.Builder().setUri(url).setPosition(from).setLength(to - from).build()
+            val w = CacheWriter(ds, spec, null, null)
+            writers.add(w)
+            try {
+                w.cache()
+            } catch (e: Exception) {
+                return
+            } finally {
+                writers.remove(w)
+            }
+        }
+    }
+
     private fun source(ctx: Context, url: String): MediaSource =
         ProgressiveMediaSource.Factory(factory(ctx)).createMediaSource(MediaItem.fromUri(url))
 
@@ -198,6 +276,7 @@ object Playback {
     private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int, resumeMs: Long = 0L) {
         WatchHistory.flush()
         job?.cancel()
+        stopPrecache()
         current = item
         WatchHistory.record(item, startMode == Mode.AUDIO, resumeMs)
         expanded = true
@@ -231,6 +310,7 @@ object Playback {
 
     private fun load(ctx: Context, item: PlayItem, resumeMs: Long) {
         job?.cancel()
+        stopPrecache()
         loading = true
         error = null
         job = scope.launch {
@@ -238,19 +318,26 @@ object Playback {
                 val pageUrl = item.pageUrl ?: return@launch
                 val o = opts ?: buildOptions(Engine.streamInfo(pageUrl)).also { opts = it }
                 val p = exo(ctx)
+                val toCache = ArrayList<Pair<String, Long>>()
                 val src: MediaSource = if (mode == Mode.AUDIO) {
                     val a = pickAudio(o, "Best") ?: throw IllegalStateException("No audio stream found")
+                    toCache.add(a.stream.content to lenOf(a.stream))
                     source(ctx, a.stream.content)
                 } else {
                     val wanted = if (height == 0) Prefs.playHeight else height
                     val v = pickVideo(o, wanted, fallbackBest = false) ?: throw IllegalStateException("No video stream found")
                     height = v.height
+                    toCache.add(v.video.content to lenOf(v.video))
                     if (v.audio == null) source(ctx, v.video.content)
-                    else MergingMediaSource(source(ctx, v.video.content), source(ctx, v.audio.content))
+                    else {
+                        toCache.add(v.audio.content to lenOf(v.audio))
+                        MergingMediaSource(source(ctx, v.video.content), source(ctx, v.audio.content))
+                    }
                 }
                 p.setMediaSource(src, resumeMs)
                 p.prepare()
                 p.playWhenReady = Prefs.autoPlay || resumeMs > 0
+                startPrecache(ctx, toCache, resumeMs, if (item.durationSec > 0) item.durationSec * 1000 else durationMs)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -372,6 +459,17 @@ object Playback {
         bufferedMs = p.bufferedPosition
         val d = p.duration
         if (d > 0) durationMs = d
+        // the loaded part also counts what the background loader already saved on disk
+        val c = cache
+        val k = mainKey
+        if (c != null && k != null && mainLen > 0 && durationMs > 0) {
+            val startByte = (positionMs.toDouble() / durationMs * mainLen).toLong().coerceIn(0L, mainLen - 1)
+            val ahead = c.getCachedLength(k, startByte, mainLen - startByte)
+            if (ahead > 0) {
+                val endMs = ((startByte + ahead).toDouble() / mainLen * durationMs).toLong().coerceAtMost(durationMs)
+                if (endMs > bufferedMs) bufferedMs = endMs
+            }
+        }
         if (sleepEndsAt > 0L) sleepLeftMs = (sleepEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
         WatchHistory.tick(positionMs, durationMs)
     }
@@ -381,6 +479,7 @@ object Playback {
         WatchHistory.stop()
         wantsPlay = false
         job?.cancel()
+        stopPrecache()
         player?.stop()
         player?.clearMediaItems()
         current = null
