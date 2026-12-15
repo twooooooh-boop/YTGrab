@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Keeps audio playing in the background and shows the media notification (title, artwork, back / play / forward, close). */
+/** Keeps playback (audio or video) alive in the background, so it keeps loading ahead, and shows the media notification (title, artwork, back / play / forward, close). */
 class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private val main = Handler(Looper.getMainLooper())
@@ -118,7 +118,7 @@ class PlaybackService : Service() {
     fun update() {
         if (down) return
         val item = Playback.current
-        if (item == null || Playback.mode != Mode.AUDIO) {
+        if (item == null) {
             shutdown()
             return
         }
@@ -183,6 +183,7 @@ class PlaybackService : Service() {
             .setSmallIcon(R.drawable.ic_np_small)
             .setContentTitle(item?.title ?: getString(R.string.app_name))
             .setContentText(item?.channel?.ifBlank { null } ?: getString(R.string.app_name))
+            .setSubText(if (Playback.mode == Mode.VIDEO) "Video · keeps loading in the background" else "Audio")
             .setContentIntent(open)
             .setDeleteIntent(act(ACTION_CLOSE))
             .setOngoing(true)
@@ -281,7 +282,7 @@ class PlaybackService : Service() {
                 svc.update()
                 return
             }
-            if (ctx != null && Playback.current != null && Playback.mode == Mode.AUDIO) {
+            if (ctx != null && Playback.current != null) {
                 try {
                     val app = ctx.applicationContext
                     app.startForegroundService(Intent(app, PlaybackService::class.java))
