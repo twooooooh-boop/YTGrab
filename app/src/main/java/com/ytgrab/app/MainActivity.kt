@@ -118,6 +118,11 @@ class MainActivity : ComponentActivity() {
         } ?: return
         val url = Links.extract(text) ?: return
         Nav.tab = 0
-        SearchState.openLink(url)
+        // Other apps (The Unmesh) set this extra to play the video straight away.
+        if (it.getBooleanExtra("com.ytgrab.app.EXTRA_PLAY", false)) {
+            SearchState.playLink(applicationContext, url)
+        } else {
+            SearchState.openLink(url)
+        }
     }
 }

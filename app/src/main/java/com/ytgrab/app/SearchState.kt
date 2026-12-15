@@ -1,5 +1,6 @@
 package com.ytgrab.app
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -64,6 +65,32 @@ object SearchState {
         suggestions = emptyList()
         scope.launch {
             withTimeoutOrNull(25_000) { Engine.ready.first { it } }
+            loading = false
+            search()
+        }
+    }
+
+    /**
+     * A link from another app that should start playing right away.
+     * A single video goes straight to the player; anything else (playlist, channel,
+     * or a failure) falls back to the normal results page.
+     */
+    fun playLink(ctx: Context, url: String) {
+        val clean = Links.extract(url) ?: url
+        query = clean
+        suggestions = emptyList()
+        loading = true
+        scope.launch {
+            withTimeoutOrNull(25_000) { Engine.ready.first { it } }
+            try {
+                val page = Engine.search(clean)
+                if (page.playlist == null && page.items.size == 1) {
+                    loading = false
+                    Playback.open(ctx, page.items[0])
+                    return@launch
+                }
+            } catch (_: Throwable) {
+            }
             loading = false
             search()
         }
