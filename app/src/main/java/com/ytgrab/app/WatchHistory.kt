@@ -73,6 +73,20 @@ object WatchHistory {
         sp?.edit()?.putString("items", a.toString())?.apply()
     }
 
+    /** Where to carry on for this video / file: 0 when it was never watched, is finished, or is nearly over. */
+    fun resumeFor(key: String?): Long {
+        if (key == null) return 0L
+        val e = items.firstOrNull { it.key == key } ?: return 0L
+        return if (e.done || e.posMs < 3000L || (e.durMs > 0 && e.posMs >= e.durMs - 5000L)) 0L else e.posMs
+    }
+
+    /** How much of it was watched, 0 to 1 (1 when finished), for the red bar on thumbnails. */
+    fun progressOf(key: String): Float {
+        val e = items.firstOrNull { it.key == key } ?: return 0f
+        if (e.done) return 1f
+        return if (e.durMs > 0) (e.posMs.toFloat() / e.durMs).coerceIn(0f, 1f) else 0f
+    }
+
     /** A video or song was opened: put it on top (watching it again moves it up, never duplicates it). */
     fun record(item: PlayItem, audio: Boolean, resumeMs: Long = 0L) {
         val key = item.pageUrl ?: item.localUri ?: return

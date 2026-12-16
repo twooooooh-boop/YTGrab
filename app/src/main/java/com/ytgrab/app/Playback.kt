@@ -305,19 +305,21 @@ object Playback {
     // ---------------------------------------------------------------- opening
 
     /** [startMode] / [startHeight] carry what was chosen on the result card (null / 0 = use the defaults). */
-    fun open(ctx: Context, item: SearchItem, startMode: Mode? = null, startHeight: Int = 0, resumeMs: Long = 0L) {
+    fun open(ctx: Context, item: SearchItem, startMode: Mode? = null, startHeight: Int = 0, resumeMs: Long? = null) {
         start(
             ctx, PlayItem(item.title, item.channel, item.thumb, item.url, null, item.durationSec),
             startMode ?: Prefs.mode, startHeight, resumeMs,
         )
     }
 
-    fun openLocal(ctx: Context, title: String, thumb: String, uri: String, audio: Boolean, resumeMs: Long = 0L) {
+    fun openLocal(ctx: Context, title: String, thumb: String, uri: String, audio: Boolean, resumeMs: Long? = null) {
         start(ctx, PlayItem(title, "", thumb, null, uri, 0L), if (audio) Mode.AUDIO else Mode.VIDEO, 0, resumeMs)
     }
 
-    private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int, resumeMs: Long = 0L) {
+    private fun start(ctx: Context, item: PlayItem, startMode: Mode, startHeight: Int, resumeIn: Long? = null) {
         WatchHistory.flush()
+        // nothing asked for: carry on where you left off (like YouTube)
+        val resumeMs = resumeIn ?: WatchHistory.resumeFor(item.pageUrl ?: item.localUri)
         job?.cancel()
         stopPrecache()
         current = item

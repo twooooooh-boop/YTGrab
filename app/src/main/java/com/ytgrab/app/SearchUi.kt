@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -466,6 +467,7 @@ fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? =
                     ) {
                         Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp), tint = Color.White)
                     }
+                    val watched = WatchHistory.progressOf(item.url)
                     if (item.durationSec > 0) {
                         Text(
                             fmtDur(item.durationSec),
@@ -473,11 +475,20 @@ fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? =
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(6.dp)
+                                .padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = if (watched > 0.01f) 10.dp else 6.dp)
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(Color(0xCC000000))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
+                    }
+                    // red bar: how much of it you already watched
+                    if (watched > 0.01f) {
+                        Box(
+                            Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp)
+                                .background(Color(0x66FFFFFF)),
+                        ) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(watched).background(Color(0xFFFF0000)))
+                        }
                     }
                 }
             }
