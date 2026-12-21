@@ -81,7 +81,13 @@ class PlaybackService : Service() {
         })
         session.isActive = true
         Playback.exo(applicationContext).addListener(listener)
-        startForeground(NOTIF_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        try {
+            startForeground(NOTIF_ID, build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } catch (e: Throwable) {
+            // Android refused (a background start): stop cleanly. Playback itself keeps working while the app is open.
+            shutdown()
+            return
+        }
         update()
         main.postDelayed(ticker, 4000)
     }

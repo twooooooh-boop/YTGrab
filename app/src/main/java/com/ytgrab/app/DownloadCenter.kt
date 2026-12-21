@@ -113,7 +113,11 @@ object DownloadCenter {
     }
 
     private fun startService(app: Context) {
-        ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
+        try {
+            ContextCompat.startForegroundService(app, Intent(app, DownloadService::class.java))
+        } catch (_: Throwable) {
+            // refused (Android 12+ background start): downloads still run while the app is alive
+        }
     }
 
     fun enqueue(ctx: Context, items: List<SearchItem>, opts: DownloadOptions) {
@@ -223,8 +227,31 @@ object DownloadCenter {
         kick(app)
     }
 
-    fun remove(id: String) {
+    /** Removes one task and hands back its place and the task, so the caller can offer Undo. */
+    fun remove(id: String): Pair<Int, DownloadTask>? {
+        val at = tasks.value.indexOfFirst { it.id == id }
+        if (at < 0) return null
+        val gone = tasks.value[at]
         tasks.update { l -> l.filterNot { it.id == id } }
+        persist()
+        return at to gone
+    }
+
+    /** Puts a removed task back at its old place. */
+    fun restore(at: Int, t: DownloadTask) {
+        if (tasks.value.any { it.id == t.id }) return
+        tasks.update { l -> l.toMutableList().also { it.add(at.coerceIn(0, it.size), t) } }
+        persist()
+    }
+
+    private var lastCleared: List<DownloadTask> = emptyList()
+
+    /** Brings back what the last Clear removed (for the Undo button). */
+    fun undoClear() {
+        val have = tasks.value.map { it.id }.toSet()
+        val back = lastCleared.filter { it.id !in have }
+        if (back.isEmpty()) return
+        tasks.update { it + back }
         persist()
     }
 
@@ -238,6 +265,7 @@ object DownloadCenter {
             }
         }
         if (gone.isEmpty()) return 0
+        lastCleared = gone
         val ids = gone.map { it.id }.toSet()
         tasks.update { l -> l.filterNot { it.id in ids } }
         persist()

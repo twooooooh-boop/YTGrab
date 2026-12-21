@@ -84,10 +84,10 @@ fun ClearMenu(
     }
 }
 
-fun toastCleared(ctx: android.content.Context, n: Int, kind: String, what: String) {
+fun toastCleared(ctx: android.content.Context, n: Int, kind: String, what: String, onUndo: (() -> Unit)? = null) {
     val msg = if (n == 0) "Nothing to clear"
     else "Cleared $n " + (if (kind == "all") "" else "$kind ") + what + (if (n == 1) "" else "s")
-    Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+    if (n == 0) UndoToast.toast(ctx, msg, ToastKind.INFO) else UndoToast.show(msg, ToastKind.SUCCESS, onUndo)
 }
 
 /** Small clock for the History tab (the icon pack in this project has no clock). */
@@ -120,9 +120,9 @@ fun WatchHistoryScreen(listState: LazyListState) {
                 ClearMenu(
                     what = "watch history",
                     note = "Nothing is deleted from your phone.",
-                    onAll = { toastCleared(ctx, WatchHistory.clear("all"), "all", "item") },
-                    onFinished = { toastCleared(ctx, WatchHistory.clear("finished"), "finished", "item") },
-                    onUnfinished = { toastCleared(ctx, WatchHistory.clear("unfinished"), "unfinished", "item") },
+                    onAll = { toastCleared(ctx, WatchHistory.clear("all"), "all", "item") { WatchHistory.undoClear() } },
+                    onFinished = { toastCleared(ctx, WatchHistory.clear("finished"), "finished", "item") { WatchHistory.undoClear() } },
+                    onUnfinished = { toastCleared(ctx, WatchHistory.clear("unfinished"), "unfinished", "item") { WatchHistory.undoClear() } },
                 )
             }
         }
@@ -133,6 +133,7 @@ fun WatchHistoryScreen(listState: LazyListState) {
 
         LazyColumn(
             state = listState,
+            modifier = Modifier.thumbFor(listState),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -183,8 +184,8 @@ fun WatchHistoryScreen(listState: LazyListState) {
                             }
                         }
                         IconButton(onClick = {
-                            WatchHistory.remove(e.key)
-                            Toast.makeText(ctx, "Removed from history", Toast.LENGTH_SHORT).show()
+                            val gone = WatchHistory.remove(e.key)
+                            UndoToast.show("Removed from history", ToastKind.SUCCESS) { gone?.let { WatchHistory.restore(it) } }
                         }) { Icon(Icons.Default.Close, "Remove") }
                     }
                 }

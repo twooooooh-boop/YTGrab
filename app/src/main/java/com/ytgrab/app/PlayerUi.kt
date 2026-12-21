@@ -7,6 +7,13 @@ import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -260,12 +267,17 @@ private fun Pill(text: String, onClick: () -> Unit) {
     )
 }
 
-/** Thin YouTube-style seek bar: grows while dragging, shows how much is buffered. */
+/** Thin YouTube-style seek bar: grows while dragging, shows how much is buffered and the time under the finger. */
 @Composable
-private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
+private fun SeekBar(
+    frac: Float, buffered: Float, preview: String?,
+    onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier,
+) {
     var width by remember { mutableIntStateOf(1) }
     var dragging by remember { mutableStateOf(false) }
     val accent = MaterialTheme.colorScheme.primary
+    val thick by animateDpAsState(if (dragging) 6.dp else 4.dp, tween(120), label = "seekThick")
+    val knob by animateDpAsState(if (dragging) 9.dp else 6.dp, tween(120), label = "seekKnob")
     Box(
         modifier
             .height(30.dp)
@@ -289,7 +301,7 @@ private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDon
             },
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val h = if (dragging) 6.dp.toPx() else 4.dp.toPx()
+            val h = thick.toPx()
             val y = this.size.height / 2f
             val w = this.size.width
             val top = y - h / 2f
@@ -301,19 +313,48 @@ private fun SeekBar(frac: Float, buffered: Float, onDrag: (Float) -> Unit, onDon
             // already loaded: faded white, like YouTube
             drawRoundRect(Color(0x99FFFFFF), Offset(0f, top), Size(w * buffered.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawRoundRect(accent, Offset(0f, top), Size(w * frac.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
-            drawCircle(accent, if (dragging) 8.dp.toPx() else 6.dp.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
+            drawCircle(accent, knob.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
+        }
+        // the time under the finger while dragging
+        if (dragging && preview != null) {
+            Text(
+                preview, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        val bw = 56.dp.roundToPx()
+                        IntOffset(
+                            (frac.coerceIn(0f, 1f) * width - bw / 2f).toInt().coerceIn(0, (width - bw).coerceAtLeast(0)),
+                            -38.dp.roundToPx(),
+                        )
+                    }
+                    .width(56.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xCC000000))
+                    .padding(vertical = 4.dp),
+            )
         }
     }
 }
 
 @Composable
 private fun AudioArt(item: PlayItem) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    // the cover grows a little while it plays and settles back when paused
+    val k by animateFloatAsState(if (Playback.isPlaying) 1f else 0.9f, spring(dampingRatio = 0.75f, stiffness = 300f), label = "artScale")
+    Box(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF202026), Color.Black))),
+        contentAlignment = Alignment.Center,
+    ) {
         AsyncImage(
             model = item.thumb,
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxHeight(0.78f).aspectRatio(1f).clip(RoundedCornerShape(18.dp)),
+            modifier = Modifier
+                .fillMaxHeight(0.74f)
+                .aspectRatio(1f)
+                .graphicsLayer { scaleX = k; scaleY = k }
+                .shadow(18.dp, RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp)),
         )
     }
 }
@@ -331,15 +372,18 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     var flashBtn by remember { mutableStateOf(false) }          // last skip came from a button, not a double tap
     var accum by remember { mutableIntStateOf(0) }              // seconds skipped so far while tapping on
     var lastSeekAt by remember { mutableLongStateOf(0L) }
+    var seeking by remember { mutableStateOf(false) }           // tap-to-skip window is open (YouTube style)
+    val seekWindow = 1000L                                      // ms; every skip restarts it
 
     /** One skip. Skips in the same direction within a moment add up: 10, 20, 30 ... */
     fun doSeek(forward: Boolean, step: Int, fromButton: Boolean) {
         val now = System.currentTimeMillis()
         val side = if (forward) 1 else -1
-        accum = if (flashSide == side && now - lastSeekAt < 900) accum + step else step
+        accum = if (flashSide == side && now - lastSeekAt < seekWindow) accum + step else step
         lastSeekAt = now
         flashStep = step
         flashBtn = fromButton
+        seeking = !fromButton
         Playback.seekBy(side * step * 1000L)
         flashSide = side
         flashKey++
@@ -358,35 +402,46 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
     }
     LaunchedEffect(flashKey) {
         if (flashKey > 0) {
-            delay(800)
+            delay(seekWindow)
             flashSide = 0
             accum = 0
+            seeking = false
         }
     }
 
     Box(
         modifier
             .background(Color.Black)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        tryAwaitRelease()
-                        Playback.holdBoost(false)      // finger up: back to the set speed
-                    },
-                    onLongPress = {
-                        if (Playback.holdBoost(true)) controls = false   // hold: 2x like YouTube
-                    },
-                    onTap = { o ->
-                        // while skipping, more single taps keep skipping (like YouTube)
-                        if (flashSide != 0 && !flashBtn && System.currentTimeMillis() - lastSeekAt < 800) {
-                            doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false)
-                        } else {
+            .pointerInput(seeking) {
+                if (seeking) {
+                    // skip window open: every single tap skips at once, each one restarts the window
+                    detectTapGestures(
+                        onPress = {
+                            tryAwaitRelease()
+                            Playback.holdBoost(false)
+                        },
+                        onLongPress = {
+                            if (Playback.holdBoost(true)) controls = false
+                        },
+                        onTap = { o -> doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false) },
+                    )
+                } else {
+                    // window closed: a double tap starts skipping, a single tap shows / hides the controls
+                    detectTapGestures(
+                        onPress = {
+                            tryAwaitRelease()
+                            Playback.holdBoost(false)      // finger up: back to the set speed
+                        },
+                        onLongPress = {
+                            if (Playback.holdBoost(true)) controls = false   // hold: 2x like YouTube
+                        },
+                        onTap = {
                             controls = !controls
                             touch++
-                        }
-                    },
-                    onDoubleTap = { o -> doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false) },
-                )
+                        },
+                        onDoubleTap = { o -> doSeek(o.x >= size.width / 2f, Prefs.doubleTapSeek, false) },
+                    )
+                }
             },
     ) {
         if (Playback.mode == Mode.VIDEO) {
@@ -433,7 +488,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
 
         AnimatedVisibility(
             visible = (controls || Playback.error != null) && !Playback.inPip && !Playback.holding,
-            enter = fadeIn(), exit = fadeOut(),
+            enter = fadeIn(tween(Motion.SMALL)), exit = fadeOut(tween(Motion.FADE_OUT)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(Modifier.fillMaxSize().background(Color(0x22000000))) {
@@ -456,7 +511,14 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     IconButton(onClick = { if (Playback.fullscreen) Playback.fullscreen = false else Playback.expanded = false }) {
                         Icon(Icons.Default.KeyboardArrowDown, "Minimize", Modifier.size(32.dp), tint = Color.White)
                     }
-                    Spacer(Modifier.weight(1f))
+                    if (Playback.fullscreen) {
+                        Text(
+                            item.title, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
                     Pill(if (Playback.loop) "🔁 On" else "🔁") { Playback.changeLoop(!Playback.loop); touch++ }
                     Box {
                         Pill(if (Playback.sleepEndsAt > 0L) "😴 ${fmtLeft(Playback.sleepLeftMs)}" else "😴") { sleepOpen = true; touch++ }
@@ -536,6 +598,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     }
                     SeekBar(
                         frac = frac,
+                        preview = clock(shown),
                         buffered = if (Playback.durationMs > 0) Playback.bufferedMs.toFloat() / Playback.durationMs else 0f,
                         onDrag = { drag = it; touch++ },
                         onDone = {
@@ -573,7 +636,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     Button(onClick = { Playback.retry(ctx) }) { Text("Retry") }
                     OutlinedButton(onClick = {
                         clip.setText(AnnotatedString("YTGrab $APP_VERSION player error\n${item.pageUrl}\n$msg"))
-                        Toast.makeText(ctx, "Error copied", Toast.LENGTH_SHORT).show()
+                        UndoToast.toast(ctx, "Error copied", ToastKind.SUCCESS)
                     }) { Text("Copy error", color = Color.White) }
                 }
             }
@@ -603,7 +666,7 @@ private fun PlayerInfo(item: PlayItem) {
     } ?: 0L
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        Modifier.fillMaxSize().thumbScroll().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text(item.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -656,7 +719,7 @@ private fun PlayerInfo(item: PlayItem) {
                         ctx, listOf(s),
                         Prefs.options().copy(mode = Playback.mode, videoHeight = vHeight, audioBitrate = aSel),
                     )
-                    Toast.makeText(ctx, "Added to queue", Toast.LENGTH_SHORT).show()
+                    UndoToast.toast(ctx, "Added to queue")
                     if (Prefs.openQueueAfterAdd) {
                         Playback.expanded = false
                         Nav.tab = 1
@@ -686,7 +749,7 @@ private fun PlayerInfo(item: PlayItem) {
                 FilledTonalButton(
                     onClick = {
                         clip.setText(AnnotatedString(page))
-                        Toast.makeText(ctx, "Link copied", Toast.LENGTH_SHORT).show()
+                        UndoToast.toast(ctx, "Link copied")
                     },
                     modifier = Modifier.weight(1f),
                 ) { Text("Copy link", maxLines = 1) }
@@ -744,7 +807,7 @@ fun MiniPlayer() {
     val item = Playback.current ?: return
     if (Playback.expanded || Playback.mode == Mode.VIDEO) return
     Surface(
-        Modifier.fillMaxWidth().clickable { Playback.expanded = true },
+        Modifier.fillMaxWidth().clickable { if (NavGuard.allow()) Playback.expanded = true },
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         tonalElevation = 3.dp,
     ) {

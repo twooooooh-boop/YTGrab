@@ -36,29 +36,29 @@ object WatchHistory {
         val s = c.getSharedPreferences("ytgrab_watch", Context.MODE_PRIVATE)
         sp = s
         val txt = s.getString("items", null) ?: return
-        runCatching {
-            val a = JSONArray(txt)
-            items = (0 until a.length()).mapNotNull { i ->
-                val o = a.optJSONObject(i) ?: return@mapNotNull null
-                Entry(
-                    key = o.optString("key").ifBlank { return@mapNotNull null },
-                    title = o.optString("title"),
-                    channel = o.optString("channel"),
-                    thumb = o.optString("thumb"),
-                    pageUrl = o.optString("pageUrl").ifBlank { null },
-                    localUri = o.optString("localUri").ifBlank { null },
-                    durationSec = o.optLong("durationSec"),
-                    audio = o.optBoolean("audio"),
-                    at = o.optLong("at"),
-                    posMs = o.optLong("posMs"),
-                    durMs = o.optLong("durMs"),
-                    done = o.optBoolean("done"),
-                )
-            }
-        }
+        runCatching { items = parseArray(JSONArray(txt)) }
     }
 
-    private fun save() {
+    /** Reads entries from JSON. Bad entries are skipped, never trusted. */
+    fun parseArray(a: JSONArray): List<Entry> = (0 until a.length()).mapNotNull { i ->
+        val o = a.optJSONObject(i) ?: return@mapNotNull null
+        Entry(
+            key = o.optString("key").ifBlank { return@mapNotNull null },
+            title = o.optString("title"),
+            channel = o.optString("channel"),
+            thumb = o.optString("thumb"),
+            pageUrl = o.optString("pageUrl").ifBlank { null },
+            localUri = o.optString("localUri").ifBlank { null },
+            durationSec = o.optLong("durationSec"),
+            audio = o.optBoolean("audio"),
+            at = o.optLong("at"),
+            posMs = o.optLong("posMs"),
+            durMs = o.optLong("durMs"),
+            done = o.optBoolean("done"),
+        )
+    }
+
+    fun toJson(): JSONArray {
         val a = JSONArray()
         items.forEach { e ->
             a.put(
@@ -70,7 +70,11 @@ object WatchHistory {
                 }
             )
         }
-        sp?.edit()?.putString("items", a.toString())?.apply()
+        return a
+    }
+
+    private fun save() {
+        sp?.edit()?.putString("items", toJson().toString())?.apply()
     }
 
     /** Where to carry on for this video / file: 0 when it was never watched, is finished, or is nearly over. */
@@ -134,9 +138,44 @@ object WatchHistory {
         currentKey = null
     }
 
-    fun remove(key: String) {
+    /** Removes one entry and hands it back, so the caller can offer Undo. */
+    fun remove(key: String): Entry? {
+        val gone = items.firstOrNull { it.key == key }
         items = items.filterNot { it.key == key }
         save()
+        return gone
+    }
+
+    /** Puts a removed entry back where it belongs (newest first). */
+    fun restore(e: Entry) {
+        if (items.any { it.key == e.key }) return
+        items = (items + e).sortedByDescending { it.at }.take(300)
+        save()
+    }
+
+    /** How many entries of a backup are new, and how many are already here. */
+    fun countNew(list: List<Entry>): Pair<Int, Int> {
+        val have = items.map { it.key }.toSet()
+        val fresh = list.count { it.key !in have }
+        return fresh to (list.size - fresh)
+    }
+
+    /** Merge adds what is missing and keeps what is here. Replace swaps the whole list. */
+    fun importEntries(list: List<Entry>, replace: Boolean) {
+        items = if (replace) {
+            list.distinctBy { it.key }.sortedByDescending { it.at }.take(300)
+        } else {
+            val have = items.map { it.key }.toSet()
+            (items + list.filter { it.key !in have }.distinctBy { it.key }).sortedByDescending { it.at }.take(300)
+        }
+        save()
+    }
+
+    private var lastCleared: List<Entry> = emptyList()
+
+    /** Brings back what the last Clear removed (for the Undo button). */
+    fun undoClear() {
+        importEntries(lastCleared, false)
     }
 
     /** kind: "all", "finished" or "unfinished". Returns how many entries were removed. */
@@ -149,6 +188,7 @@ object WatchHistory {
             }
         }
         if (gone.isEmpty()) return 0
+        lastCleared = gone
         val keys = gone.map { it.key }.toSet()
         items = items.filterNot { it.key in keys }
         save()

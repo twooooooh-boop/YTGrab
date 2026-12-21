@@ -159,7 +159,7 @@ private fun PanelCard(title: String, trailing: @Composable (() -> Unit)? = null,
 private fun SuggestionPanel(onPick: () -> Unit) {
     val q = SearchState.query.trim()
     var confirmClear by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
+    Column(Modifier.fillMaxSize().thumbScroll().padding(bottom = 16.dp)) {
         if (confirmClear) {
             ConfirmDialog(
                 title = "Clear recent searches?",
@@ -312,7 +312,7 @@ fun SearchScreen(listState: LazyListState) {
             results.isNotEmpty() -> {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).thumbFor(listState),
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -326,7 +326,7 @@ fun SearchScreen(listState: LazyListState) {
                             FilledTonalButton(
                                 onClick = {
                                     DownloadCenter.enqueue(ctx, results, Prefs.options())
-                                    Toast.makeText(ctx, "Added ${results.size} to queue", Toast.LENGTH_SHORT).show()
+                                    UndoToast.toast(ctx, "Added ${results.size} to queue")
                                     if (Prefs.openQueueAfterAdd) Nav.tab = 1
                                 },
                                 modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -616,7 +616,7 @@ fun ResultRow(item: SearchItem, picked: Boolean? = null, onPick: (() -> Unit)? =
                             ctx, listOf(item),
                             Prefs.options().copy(mode = mode, videoHeight = height, audioBitrate = aBr),
                         )
-                        Toast.makeText(ctx, "Added to queue", Toast.LENGTH_SHORT).show()
+                        UndoToast.toast(ctx, "Added to queue")
                         if (Prefs.closeAfterAdd) { UiState.expandedUrl = null; UiState.qOpenUrl = null }
                         if (Prefs.openQueueAfterAdd) Nav.tab = 1
                     },

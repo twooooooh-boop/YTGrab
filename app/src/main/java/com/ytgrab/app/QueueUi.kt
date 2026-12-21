@@ -67,7 +67,7 @@ private fun statusOf(t: DownloadTask, place: Int): String = when (t.state) {
 }
 
 private fun toastCancelled(ctx: android.content.Context, n: Int) {
-    Toast.makeText(ctx, if (n == 0) "Nothing to cancel" else "Cancelled $n ${if (n == 1) "download" else "downloads"}", Toast.LENGTH_SHORT).show()
+    UndoToast.toast(ctx, if (n == 0) "Nothing to cancel" else "Cancelled $n ${if (n == 1) "download" else "downloads"}")
 }
 
 /** Same player for everything: a saved file plays from the phone, anything else streams. */
@@ -136,9 +136,9 @@ fun QueueScreen(tasks: List<DownloadTask>, listState: LazyListState) {
                 ClearMenu(
                     what = "downloads",
                     note = "Files already saved on your phone are not deleted.",
-                    onAll = { toastCleared(ctx, DownloadCenter.clear("all"), "all", "download") },
-                    onFinished = { toastCleared(ctx, DownloadCenter.clear("finished"), "finished", "download") },
-                    onUnfinished = { toastCleared(ctx, DownloadCenter.clear("unfinished"), "unfinished", "download") },
+                    onAll = { toastCleared(ctx, DownloadCenter.clear("all"), "all", "download") { DownloadCenter.undoClear() } },
+                    onFinished = { toastCleared(ctx, DownloadCenter.clear("finished"), "finished", "download") { DownloadCenter.undoClear() } },
+                    onUnfinished = { toastCleared(ctx, DownloadCenter.clear("unfinished"), "unfinished", "download") { DownloadCenter.undoClear() } },
                 )
             }
         }
@@ -149,6 +149,7 @@ fun QueueScreen(tasks: List<DownloadTask>, listState: LazyListState) {
 
         LazyColumn(
             state = listState,
+            modifier = Modifier.thumbFor(listState),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -248,7 +249,7 @@ private fun TaskCard(t: DownloadTask, place: Int, modifier: Modifier) {
                             OutlinedButton(
                                 onClick = {
                                     clip.setText(AnnotatedString(t.details + "\nResult: " + t.message))
-                                    Toast.makeText(ctx, "Error report copied", Toast.LENGTH_SHORT).show()
+                                    UndoToast.toast(ctx, "Error report copied", ToastKind.SUCCESS)
                                 },
                                 modifier = Modifier.weight(1f),
                             ) { Text("Copy error", maxLines = 1, softWrap = false) }
@@ -269,8 +270,8 @@ private fun TaskCard(t: DownloadTask, place: Int, modifier: Modifier) {
                 }
                 if (!DownloadCenter.isActive(t)) {
                     IconButton(onClick = {
-                        DownloadCenter.remove(t.id)
-                        Toast.makeText(ctx, "Removed", Toast.LENGTH_SHORT).show()
+                        val gone = DownloadCenter.remove(t.id)
+                        UndoToast.show("Removed", ToastKind.SUCCESS) { gone?.let { DownloadCenter.restore(it.first, it.second) } }
                     }) {
                         Icon(Icons.Default.Close, "Remove")
                     }

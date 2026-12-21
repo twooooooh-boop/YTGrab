@@ -2,7 +2,11 @@
 
 package com.ytgrab.app
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -63,6 +67,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +85,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -432,7 +439,32 @@ private fun ThemePreview() {
 
 // ---------------------------------------------------------------- list of regions
 
-private fun toast(ctx: android.content.Context, msg: String) = Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+private fun toast(ctx: android.content.Context, msg: String) = UndoToast.toast(ctx, msg)
+
+private fun isIgnoringBattery(ctx: Context): Boolean = try {
+    (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(ctx.packageName)
+} catch (_: Throwable) {
+    false
+}
+
+/** Off -> the system's "allow" dialog. On -> the list, so it can be turned off again. */
+private fun openBatterySettings(ctx: Context, on: Boolean) {
+    val list = Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    val ask = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
+    try {
+        ctx.startActivity(if (on) list else ask)
+    } catch (_: Throwable) {
+        try {
+            ctx.startActivity(list)
+        } catch (_: Throwable) {
+            UndoToast.toast(ctx, "Could not open the battery settings.", ToastKind.ERROR)
+        }
+    }
+}
+
+private fun openLink(ctx: Context, url: String) {
+    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } catch (_: Throwable) {}
+}
 
 private val REGIONS = listOf(
     "auto" to "Auto (this phone)", "US" to "United States", "GB" to "United Kingdom", "IN" to "India",
@@ -454,7 +486,15 @@ fun SettingsScreen(listState: LazyListState) {
     val density = LocalDensity.current
     val status by Engine.status.collectAsStateWithLifecycle()
     var confirmReset by remember { mutableStateOf(false) }
-    var confirmRestore by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<Backup.Parsed?>(null) }
+    val resultsList = androidx.compose.foundation.lazy.rememberLazyListState()
+    var batteryOn by remember { mutableStateOf(isIgnoringBattery(ctx)) }
+    val lifecycle = (ctx as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) batteryOn = isIgnoringBattery(ctx) }
+        lifecycle?.addObserver(obs)
+        onDispose { lifecycle?.removeObserver(obs) }
+    }
     var confirmHistoryOff by remember { mutableStateOf(false) }
 
     var query by remember { mutableStateOf("") }
@@ -464,19 +504,21 @@ fun SettingsScreen(listState: LazyListState) {
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) {
             runCatching {
-                ctx.contentResolver.openOutputStream(uri)!!.use { it.write(Prefs.toJson().toString(2).toByteArray()) }
-            }.onSuccess { toast(ctx, "Settings exported") }
-                .onFailure { toast(ctx, "Export failed: ${it.message}") }
+                ctx.contentResolver.openOutputStream(uri)!!.use { it.write(Backup.build().toString(2).toByteArray()) }
+            }.onSuccess { UndoToast.toast(ctx, "Backup saved", ToastKind.SUCCESS) }
+                .onFailure { UndoToast.toast(ctx, "Backup failed. Check the folder.", ToastKind.ERROR) }
         }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            runCatching {
+            try {
                 val text = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
-                if (!Prefs.fromJson(JSONObject(text))) throw IllegalArgumentException("Not a YTGrab backup file")
-                Prefs.save()
-            }.onSuccess { toast(ctx, "Settings restored") }
-                .onFailure { toast(ctx, "Restore failed: ${it.message}") }
+                pendingRestore = Backup.parse(text)
+            } catch (e: Backup.BackupException) {
+                UndoToast.toast(ctx, e.message ?: "The file is damaged.", ToastKind.ERROR)
+            } catch (e: Throwable) {
+                UndoToast.toast(ctx, "Could not read the file.", ToastKind.ERROR)
+            }
         }
     }
 
@@ -662,13 +704,32 @@ fun SettingsScreen(listState: LazyListState) {
         },
 
         SRow(
-            "backup", "Backup & restore", "Backup and restore", "Save all settings to a file, or load them from one", "export import file json transfer phone",
+            "battery", "Behaviour", "Keep running in background", if (batteryOn) "On" else "Off. Tap to allow.",
+            "battery background optimization doze kill stop downloads music notification",
+        ) {
+            Column(
+                Modifier.fillMaxWidth().clickable { openBatterySettings(ctx, batteryOn) },
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TitleBlock("Keep running in background", if (batteryOn) "On" else "Off. Tap to allow.")
+                Text(
+                    "If your phone still stops the app, also set its battery to Unrestricted in system settings.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    "dontkillmyapp.com", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable { openLink(ctx, "https://dontkillmyapp.com") },
+                )
+            }
+        },
+        SRow(
+            "backup", "Backup & restore", "Backup and restore", "Save your settings and history to a file, or load them from one", "export import file json transfer phone history",
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                TitleBlock("Backup and restore", "Saves all of the settings to a file you can keep, share, or restore on another phone.")
+                TitleBlock("Backup and restore", "Saves your settings and watch history to a file you can keep, share, or restore on another phone. Downloaded files are not included.")
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { exportLauncher.launch("ytgrab-settings.json") }, modifier = Modifier.weight(1f)) { Text("Backup") }
-                    OutlinedButton(onClick = { confirmRestore = true }, modifier = Modifier.weight(1f)) { Text("Restore") }
+                    Button(onClick = { exportLauncher.launch(Backup.fileName()) }, modifier = Modifier.weight(1f)) { Text("Backup") }
+                    OutlinedButton(onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }, modifier = Modifier.weight(1f)) { Text("Restore") }
                 }
             }
         },
@@ -763,7 +824,7 @@ fun SettingsScreen(listState: LazyListState) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().thumbFor(listState),
                 contentPadding = PaddingValues(bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -788,7 +849,8 @@ fun SettingsScreen(listState: LazyListState) {
                         EmptyState("🔍", "No settings found", "Try another word, like “theme”, “quality” or “wifi”.")
                     } else {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                            state = resultsList,
+                            modifier = Modifier.fillMaxSize().thumbFor(resultsList),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -824,15 +886,25 @@ fun SettingsScreen(listState: LazyListState) {
         }
     }
 
-    if (confirmRestore) {
-        ConfirmDialog(
-            title = "Restore settings from a file?",
-            text = "Settings in the file replace your current ones. Your downloaded files are not touched.",
-            confirmLabel = "Choose file",
-            dismissLabel = "Cancel",
-            danger = false,
-            onConfirm = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
-            onDismiss = { confirmRestore = false },
+    pendingRestore?.let { p ->
+        RestoreDialog(
+            p,
+            onConfirm = { replace ->
+                pendingRestore = null
+                try {
+                    Backup.apply(ctx, p, replace)
+                    val n = if (replace) p.history.size else p.historyNew
+                    val what = when {
+                        p.hasSettings && n > 0 -> "Restored settings and $n history ${if (n == 1) "item" else "items"}"
+                        p.hasSettings -> "Restored settings"
+                        else -> "Restored $n history ${if (n == 1) "item" else "items"}"
+                    }
+                    UndoToast.show(what, ToastKind.SUCCESS) { Backup.undo(ctx) }
+                } catch (e: Backup.BackupException) {
+                    UndoToast.toast(ctx, e.message ?: "The backup could not be restored. Nothing was changed.", ToastKind.ERROR)
+                }
+            },
+            onDismiss = { pendingRestore = null },
         )
     }
     if (confirmHistoryOff) {

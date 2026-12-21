@@ -27,7 +27,13 @@ class DownloadService : Service() {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW)
         )
-        startForeground(NOTIF_ID, buildNotification("Starting…", 0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        try {
+            startForeground(NOTIF_ID, buildNotification("Starting…", 0, true), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } catch (e: Throwable) {
+            // Android refused (a background start). The queue is kept; the user can start it again from the app.
+            stopSelf()
+            return
+        }
         scope.launch {
             DownloadCenter.tasks.collect { list ->
                 val active = list.filter { DownloadCenter.isActive(it) }
@@ -48,7 +54,17 @@ class DownloadService : Service() {
         }
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CANCEL_ALL) DownloadCenter.cancelAll()
+        return START_NOT_STICKY
+    }
+
+    /** Android 15 limits data-sync services to about 6 hours a day: pause what is running and stop cleanly. */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        DownloadCenter.tasks.value.filter { DownloadCenter.isActive(it) }.forEach { DownloadCenter.pause(it.id) }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onDestroy() {
         scope.cancel()
@@ -60,11 +76,18 @@ class DownloadService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val cancelAll = PendingIntent.getService(
+            this, 1, Intent(this, DownloadService::class.java).setAction(ACTION_CANCEL_ALL),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("YTGrab")
             .setContentText(text)
             .setProgress(100, progress, indeterminate)
+            .addAction(0, "Cancel all", cancelAll)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -74,5 +97,6 @@ class DownloadService : Service() {
     companion object {
         private const val CHANNEL = "downloads"
         private const val NOTIF_ID = 1
+        const val ACTION_CANCEL_ALL = "com.ytgrab.app.CANCEL_ALL"
     }
 }

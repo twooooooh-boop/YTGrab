@@ -175,14 +175,14 @@ fun PlaylistSheet(onDismiss: () -> Unit) {
 
     val go = {
         val added = SearchState.downloadPicked(ctx)
-        Toast.makeText(ctx, "Added $added to queue", Toast.LENGTH_SHORT).show()
+        UndoToast.toast(ctx, "Added $added to queue")
         if (Prefs.openQueueAfterAdd) Nav.tab = 1
         onDismiss()
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet) {
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            Modifier.fillMaxWidth().thumbScroll().padding(horizontal = 20.dp).padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column {

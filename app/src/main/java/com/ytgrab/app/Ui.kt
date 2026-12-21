@@ -9,6 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -35,9 +40,13 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +84,15 @@ fun AppRoot() {
     val active = tasks.count { DownloadCenter.isActive(it) }
 
     val focus = LocalFocusManager.current
+
+    // the one message bar for the whole app (see Toast.kt); the system Toast is only the fallback with no window
+    val toastHost = remember { SnackbarHostState() }
+    DisposableEffect(toastHost) {
+        UndoToast.host = toastHost
+        onDispose { if (UndoToast.host === toastHost) UndoToast.host = null }
+    }
+    // the keyboard never hangs over the next screen
+    LaunchedEffect(Nav.tab) { focus.clearFocus() }
 
     // Android's Back key: step back one level at a time, and only leave the app from the Search home.
     val playerOpen = Playback.current != null && Playback.expanded
@@ -132,6 +150,7 @@ fun AppRoot() {
     ) {
     Scaffold(
         containerColor = Color.Transparent,
+        snackbarHost = { SnackbarHost(toastHost) { data -> SwipeSnackbar(data) } },
         bottomBar = {
           Column {
             MiniPlayer()
@@ -193,6 +212,14 @@ fun AppRoot() {
     PipAutoEffect()
     if (Playback.current != null && !Playback.expanded && Playback.mode == Mode.VIDEO && !Playback.inPip) InAppPip()
     // in Android's picture-in-picture only the video is shown, even if it was our small window before
-    if (playerOpen || (Playback.inPip && Playback.current != null)) FullPlayer()
+    AnimatedVisibility(
+        visible = playerOpen || (Playback.inPip && Playback.current != null),
+        enter = if (Playback.inPip) EnterTransition.None else
+            slideInVertically(tween(Motion.ENTER, easing = FastOutSlowInEasing)) { it / 5 } +
+                fadeIn(tween(Motion.FADE_IN, Motion.FADE_IN_DELAY)),
+        exit = if (Playback.inPip) ExitTransition.None else
+            slideOutVertically(tween(Motion.EXIT, easing = FastOutSlowInEasing)) { it / 5 } +
+                fadeOut(tween(Motion.FADE_OUT)),
+    ) { FullPlayer() }
     }
 }
