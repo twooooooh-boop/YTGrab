@@ -14,6 +14,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.layout
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -270,7 +272,7 @@ private fun Pill(text: String, onClick: () -> Unit) {
 /** Thin YouTube-style seek bar: grows while dragging, shows how much is buffered and the time under the finger. */
 @Composable
 private fun SeekBar(
-    frac: Float, buffered: Float, preview: String?,
+    frac: Float, buffered: Float, preview: String?, posMs: Long,
     onDrag: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier,
 ) {
     var width by remember { mutableIntStateOf(1) }
@@ -315,24 +317,18 @@ private fun SeekBar(
             drawRoundRect(accent, Offset(0f, top), Size(w * frac.coerceIn(0f, 1f), h), CornerRadius(h / 2f))
             drawCircle(accent, knob.toPx(), Offset(w * frac.coerceIn(0f, 1f), y))
         }
-        // the time under the finger while dragging
+        // the picture, time and chapter above the finger while dragging (like YouTube)
         if (dragging && preview != null) {
-            Text(
-                preview, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset {
-                        val bw = 56.dp.roundToPx()
-                        IntOffset(
-                            (frac.coerceIn(0f, 1f) * width - bw / 2f).toInt().coerceIn(0, (width - bw).coerceAtLeast(0)),
-                            -38.dp.roundToPx(),
-                        )
+            Box(
+                Modifier.layout { m, c ->
+                    val p = m.measure(c.copy(minWidth = 0, minHeight = 0, maxHeight = Constraints.Infinity))
+                    layout(p.width, 0) {
+                        val x = (frac.coerceIn(0f, 1f) * width - p.width / 2f).toInt()
+                            .coerceIn(0, (width - p.width).coerceAtLeast(0))
+                        p.place(x, -p.height - 10.dp.roundToPx())
                     }
-                    .width(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xCC000000))
-                    .padding(vertical = 4.dp),
-            )
+                },
+            ) { SeekPreviewCard(posMs, preview) }
         }
     }
 }
@@ -390,6 +386,8 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
         touch++
     }
     var drag by remember { mutableStateOf<Float?>(null) }
+    // while the seek bar is dragged the other buttons fade away, so the preview is not covered
+    val uiAlpha by animateFloatAsState(if (drag != null) 0f else 1f, tween(Motion.SMALL), label = "scrubUi")
     var speedOpen by remember { mutableStateOf(false) }
     var qualityOpen by remember { mutableStateOf(false) }
     var sleepOpen by remember { mutableStateOf(false) }
@@ -504,7 +502,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
 
                 // top: minimize on the left, speed and quality on the right
                 Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                    Modifier.align(Alignment.TopStart).fillMaxWidth().graphicsLayer { alpha = uiAlpha }.padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -556,7 +554,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
 
                 // centre: back 10, play / pause, forward 10
                 Row(
-                    Modifier.align(Alignment.Center),
+                    Modifier.align(Alignment.Center).graphicsLayer { alpha = uiAlpha },
                     horizontalArrangement = Arrangement.spacedBy(36.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -599,6 +597,7 @@ private fun VideoArea(item: PlayItem, modifier: Modifier) {
                     SeekBar(
                         frac = frac,
                         preview = clock(shown),
+                        posMs = shown,
                         buffered = if (Playback.durationMs > 0) Playback.bufferedMs.toFloat() / Playback.durationMs else 0f,
                         onDrag = { drag = it; touch++ },
                         onDone = {
