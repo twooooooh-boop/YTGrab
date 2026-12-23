@@ -22,6 +22,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
@@ -151,6 +152,17 @@ object Playback {
             }
 
             override fun onPlayerError(e: PlaybackException) {
+                // YouTube refuses an old or rejected stream link with 403 (or 410): ask for a fresh link and
+                // carry on from the same spot, quietly. Only if that fails twice is the error shown.
+                val code = (e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                val linkRefused = e.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS && (code == 403 || code == 410)
+                val item = current
+                if (linkRefused && item?.pageUrl != null && autoRetries < 2) {
+                    autoRetries++
+                    retryFromMs = player?.currentPosition ?: 0L
+                    retry(ctx.applicationContext)
+                    return
+                }
                 error = "${e.errorCodeName}: ${e.cause?.message ?: e.message}"
                 loading = false
             }
@@ -158,6 +170,9 @@ object Playback {
         player = p
         return p
     }
+
+    private var autoRetries = 0       // quiet link refreshes done for this video
+    private var retryFromMs = 0L      // where the last refresh happened (a stretch of good playback after it resets the count)
 
     // everything that is played is also kept on disk, so switching Video <-> Audio (or seeking back)
     // reuses what was already loaded instead of downloading it again
@@ -335,6 +350,7 @@ object Playback {
         holding = false
         error = null
         opts = null
+        autoRetries = 0
         positionMs = resumeMs
         durationMs = item.durationSec * 1000
         val p = exo(ctx)
@@ -522,6 +538,7 @@ object Playback {
                 if (endMs > bufferedMs) bufferedMs = endMs
             }
         }
+        if (autoRetries > 0 && isPlaying && positionMs - retryFromMs > 20_000L) autoRetries = 0
         if (sleepEndsAt > 0L) sleepLeftMs = (sleepEndsAt - System.currentTimeMillis()).coerceAtLeast(0L)
         WatchHistory.tick(positionMs, durationMs)
     }
