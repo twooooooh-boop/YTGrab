@@ -656,9 +656,20 @@ private fun PlayerInfo(item: PlayItem) {
     val clip = LocalClipboardManager.current
     val o = Playback.opts
     var vSel by remember(item.pageUrl) { mutableStateOf<Int?>(null) }          // null = same quality as playing
-    var aSel by remember(item.pageUrl) { mutableStateOf(Prefs.audioBitrate) }
     var qMenu by remember { mutableStateOf(false) }
-    val vHeight = vSel ?: Playback.height
+    // a downloaded file: the link, channel and quality were noted when it was saved
+    val saved = remember(item.localUri) { item.localUri?.let { Origins.get(it) } }
+    val local = item.localUri != null
+    val page = item.pageUrl ?: saved?.url
+    val channel = item.channel.ifBlank { saved?.channel.orEmpty() }
+    val duration = if (item.durationSec > 0) item.durationSec else saved?.durationSec ?: 0L
+    // "Download again" uses the same quality as the first time
+    val vHeight = if (saved != null) {
+        if (saved.mode == Mode.VIDEO) saved.videoHeight else Prefs.options().videoHeight
+    } else vSel ?: Playback.height
+    var aSel by remember(item.pageUrl, item.localUri) {
+        mutableStateOf(if (saved?.mode == Mode.AUDIO) saved.audioBitrate else Prefs.audioBitrate)
+    }
     val bytes = o?.let {
         if (Playback.mode == Mode.VIDEO) pickVideo(it, vHeight, fallbackBest = false)?.bytes
         else pickAudio(it, aSel, fallbackBest = false)?.bytes
@@ -670,7 +681,7 @@ private fun PlayerInfo(item: PlayItem) {
     ) {
         Text(item.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Text(
-            listOf(item.channel, fmtDur(item.durationSec)).filter { it.isNotBlank() }.joinToString(" • "),
+            listOf(channel, fmtDur(duration)).filter { it.isNotBlank() }.joinToString(" • "),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
@@ -681,39 +692,40 @@ private fun PlayerInfo(item: PlayItem) {
 
         LoopSleepRow()
 
-        val page = item.pageUrl
         if (page != null) {
-            // what quality to download (video: heights with sizes, audio: bitrates)
-            val choices = if (Playback.mode == Mode.VIDEO) videoChoices(o) else audioChoices(o)
-            val qLabel = if (Playback.mode == Mode.VIDEO) (if (vHeight == 0) "Best" else "${vHeight}p")
-            else (if (aSel == "Best") "Best" else "$aSel kbps")
-            Box(Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { qMenu = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                    Text("Download quality:  $qLabel  ▾")
-                }
-                DropdownMenu(expanded = qMenu, onDismissRequest = { qMenu = false }) {
-                    if (choices.isEmpty()) {
-                        DropdownMenuItem(text = { Text("Loading…") }, onClick = { qMenu = false })
+            if (!local) {
+                // what quality to download (video: heights with sizes, audio: bitrates)
+                val choices = if (Playback.mode == Mode.VIDEO) videoChoices(o) else audioChoices(o)
+                val qLabel = if (Playback.mode == Mode.VIDEO) (if (vHeight == 0) "Best" else "${vHeight}p")
+                else (if (aSel == "Best") "Best" else "$aSel kbps")
+                Box(Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = { qMenu = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("Download quality:  $qLabel  ▾")
                     }
-                    choices.forEach { c ->
-                        DropdownMenuItem(
-                            text = {
-                                Column {
-                                    Text(c.title)
-                                    Text(c.sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            },
-                            onClick = {
-                                if (Playback.mode == Mode.VIDEO) vSel = c.key.toIntOrNull() ?: 0 else aSel = c.key
-                                qMenu = false
-                            },
-                        )
+                    DropdownMenu(expanded = qMenu, onDismissRequest = { qMenu = false }) {
+                        if (choices.isEmpty()) {
+                            DropdownMenuItem(text = { Text("Loading…") }, onClick = { qMenu = false })
+                        }
+                        choices.forEach { c ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(c.title)
+                                        Text(c.sub, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                },
+                                onClick = {
+                                    if (Playback.mode == Mode.VIDEO) vSel = c.key.toIntOrNull() ?: 0 else aSel = c.key
+                                    qMenu = false
+                                },
+                            )
+                        }
                     }
                 }
             }
             Button(
                 onClick = {
-                    val s = SearchItem(page, item.title, item.channel, item.durationSec, page, item.thumb)
+                    val s = SearchItem(page, item.title, channel, duration, page, item.thumb)
                     DownloadCenter.enqueue(
                         ctx, listOf(s),
                         Prefs.options().copy(mode = Playback.mode, videoHeight = vHeight, audioBitrate = aSel),
@@ -727,10 +739,17 @@ private fun PlayerInfo(item: PlayItem) {
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
                 Text(
-                    "⬇  Download " + (if (Playback.mode == Mode.VIDEO) "video" else "audio") +
+                    "⬇  Download " + (if (local) "again · " else "") + (if (Playback.mode == Mode.VIDEO) "video" else "audio") +
                         (if (Playback.mode == Mode.VIDEO && vHeight > 0) " ${vHeight}p" else "") +
                         (if (Playback.mode == Mode.AUDIO && aSel != "Best") " $aSel kbps" else "") +
                         (if (bytes > 0) "  ·  ${fmtSize(bytes)}" else "")
+                )
+            }
+            if (local && Playback.error == null) {
+                Text(
+                    "✓ Already on your device",
+                    modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

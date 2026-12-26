@@ -12,6 +12,7 @@ class App : Application(), ImageLoaderFactory {
         Prefs.load(this)
         Engine.init(this)
         DownloadCenter.load(this)
+        Origins.load(this, DownloadCenter.tasks.value)
         WatchHistory.load(this)
     }
 

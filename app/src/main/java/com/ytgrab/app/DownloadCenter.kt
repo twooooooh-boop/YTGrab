@@ -150,6 +150,7 @@ object DownloadCenter {
                 }
             }
             val uri = Engine.savedUris.remove(t.id) ?: ""
+            Origins.put(uri, t)
             update(t.id) { it.copy(state = TaskState.DONE, progress = 1f, message = msg, fileUri = uri) }
         } catch (e: Throwable) {
             if (t.id in cancelled || token.cancelled) {
